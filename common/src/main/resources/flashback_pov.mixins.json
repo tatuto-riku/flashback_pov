@@ -3,9 +3,9 @@
   "package": "dev.tatutoriku.flashbackpov.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "RecorderAccess", "SaverAccess", "GameRendererAccess", "ServerAccess", "ReplaySoundMixin", "ReplayExporterMixin", "WorldTickMixin", "WorldTimerMixin", "StartExportWindowMixin", "ButtonMixin", "RenderTargetMixin",
+    "RecorderAccess", "SaverAccess", "GameRendererAccess", "ServerAccess", "ReplaySoundMixin", "ReplayExporterMixin", "WorldTickMixin", "WorldTimerMixin", "StartExportWindowMixin", "ButtonMixin", "GuiRendererMixin",
     "KeyframeAdapterMixin", "MinecraftMixin", "PlayerMixin", "TimerAccess", "OptionsMixin", "FlashbackMixin", "IrisHandMixin", "HandProgressMixin",
-    "GameRendererMixin", "GuiMixin", "ScreenMixin", "BlendMixin", "CameraMixin", "RecorderMixin"
+    "GameRendererMixin", "GuiMixin", "BlendMixin", "CameraMixin", "RecorderMixin"
   ],
   "injectors": { "defaultRequire": 1 }
 }

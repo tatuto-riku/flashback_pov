@@ -8,12 +8,14 @@ import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.ext.ItemInHandRendererExt;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.At;
 
 // Iris bypasses GameRenderer.renderItemInHand for both shader passes.
@@ -34,16 +36,20 @@ abstract class IrisHandMixin {
         return player == null ? original.call(local, slot) : player.getItemBySlot(slot);
     }
 
+    @Shadow public abstract void endRender();
+
     @WrapOperation(method = {"renderSolid", "renderTranslucent"}, require = 0, at = @At(value = "INVOKE", remap = true,
-            target = "Lnet/minecraft/client/renderer/ItemInHandRenderer;renderHandsWithItems(FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;Lnet/minecraft/client/player/LocalPlayer;I)V"))
-    private void pov$hands(ItemInHandRenderer hands, float partial, PoseStack pose,
-                           MultiBufferSource.BufferSource buffers, LocalPlayer local, int light, Operation<Void> original) {
+            target = "Lnet/minecraft/client/renderer/ItemInHandRenderer;iris$renderHandsWithCustomRenderer(Lnet/irisshaders/iris/pathways/HandRenderer;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeStorage;Lnet/minecraft/client/player/LocalPlayer;I)V"))
+    private void pov$hands(ItemInHandRenderer hands, @Coerce Object renderer, float partial, PoseStack pose,
+                           SubmitNodeStorage buffers, LocalPlayer local, int light, Operation<Void> original) {
         var player = Flashback.getSpectatingPlayer();
         if (player == null) {
-            original.call(hands, partial, pose, buffers, local, light);
+            original.call(hands, renderer, partial, pose, buffers, local, light);
         } else {
             float t = player.level().tickRateManager().isEntityFrozen(player) ? 1 : partial;
             ((ItemInHandRendererExt)hands).flashback$renderHandsWithItems(t, pose, buffers, player, light, null);
+            // Flashback flushes vanilla buffers. Iris owns a separate collector for each shader pass.
+            endRender();
         }
     }
 }

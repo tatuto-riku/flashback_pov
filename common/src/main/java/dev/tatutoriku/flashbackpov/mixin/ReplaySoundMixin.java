@@ -24,8 +24,8 @@ import java.util.UUID;
 /** Flashback filters positional sounds on its replay server before the client can hear them. */
 @Mixin(targets="com.moulberry.flashback.playback.ReplayServer$1", remap=false)
 abstract class ReplaySoundMixin {
-    // Mojang and intermediary names for PlayerList.broadcast in 1.21.1.
-    @ModifyExpressionValue(method={"broadcast","method_14605"}, at=@At(value="FIELD",
+    // Loom remaps the inherited PlayerList.broadcast name for the Fabric production jar.
+    @ModifyExpressionValue(method="broadcast", at=@At(value="FIELD",
             target="Lcom/moulberry/flashback/state/EditorState;audioSourceEntity:Ljava/util/UUID;"))
     private UUID pov$listener(UUID explicit, @Local(argsOnly=true) Packet<?> packet,
                               @Local(argsOnly=true) ResourceKey<Level> dimension, @Local EditorState state) {
@@ -40,14 +40,14 @@ abstract class ReplaySoundMixin {
         return player==null ? null : player.getUUID();
     }
 
-    @WrapOperation(method={"broadcast","method_14605"},at=@At(value="INVOKE",remap=true,
+    @WrapOperation(method="broadcast",at=@At(value="INVOKE",remap=true,
             target="Lnet/minecraft/server/network/ServerGamePacketListenerImpl;send(Lnet/minecraft/network/protocol/Packet;)V"))
     private void pov$send(ServerGamePacketListenerImpl connection, Packet<?> packet, Operation<Void> original,
                           @Local UUID listener, @Local EditorState state) {
         // The client drops entity sounds for untracked sources. Only in that case use the
         // source's position at emission. Keep the seed, category and vanilla attenuation.
         if (packet instanceof ClientboundSoundEntityPacket sound && listener!=null && state.audioSourceEntity==null) {
-            var entity=connection.player.serverLevel().getEntity(sound.getId());
+            var entity=connection.player.level().getEntity(sound.getId());
             if (entity!=null && !PovPlatform.isTracking(entity,connection.player)) {
                 packet=new ClientboundSoundPacket(sound.getSound(),sound.getSource(),entity.getX(),entity.getY(),
                         entity.getZ(),sound.getVolume(),sound.getPitch(),sound.getSeed());

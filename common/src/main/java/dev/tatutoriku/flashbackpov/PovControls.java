@@ -6,7 +6,6 @@ import com.moulberry.flashback.record.Recorder;
 import com.moulberry.flashback.screen.BottomTextWidget;
 import com.moulberry.flashback.screen.select_replay.SelectReplayScreen;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
@@ -128,7 +127,8 @@ public final class PovControls {
             this.running = running;
         }
 
-        @Override public void renderString(GuiGraphics g, Font font, int color) {
+        @Override protected void renderContents(GuiGraphics g, int mouseX, int mouseY, float partial) {
+            renderDefaultSprite(g);
             int x = getX() + 10, y = getY() + 10;
             // A first-person viewfinder enclosing record / stop, in the same 20 px slot as Flashback.
             for (int sx = -1; sx <= 1; sx += 2) {

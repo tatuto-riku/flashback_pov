@@ -1,6 +1,8 @@
 package dev.tatutoriku.flashbackpov;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.opengl.GlDevice;
+import com.mojang.blaze3d.opengl.GlTexture;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.moulberry.flashback.record.Recorder;
@@ -46,20 +48,34 @@ final class Capture {
         var saver = ((RecorderAccess) recorder).pov$saver();
         folder = ((SaverAccess) saver).pov$folder();
         writer = new Track.Writer(folder);
-        layer = new TextureTarget(w, h, true, Minecraft.ON_OSX);
-        layer.setClearColor(0, 0, 0, 0);
+        layer = new TextureTarget("POV UI", w, h, true);
+    }
+
+    private static void clear(RenderTarget target) {
+        RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(
+                target.getColorTexture(), 0, target.getDepthTexture(), 1.0);
+    }
+
+    // PBO readback still uses OpenGL. Obtain the FBO owned by the current texture after every resize.
+    private static int framebuffer(RenderTarget target) {
+        var device = (GlDevice) RenderSystem.getDevice();
+        return ((GlTexture) target.getColorTexture()).getFbo(device.directStateAccess(), target.getDepthTexture());
     }
 
     private static void copyColor(RenderTarget src, RenderTarget dest, int filter) {
+        int oldDraw = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
+        int oldRead = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
         boolean scissor = glIsEnabled(GL_SCISSOR_TEST);
         if (scissor) glDisable(GL_SCISSOR_TEST);
         try {
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, src.frameBufferId);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(src));
             glReadBuffer(GL_COLOR_ATTACHMENT0);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dest.frameBufferId);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer(dest));
             glDrawBuffer(GL_COLOR_ATTACHMENT0);
             glBlitFramebuffer(0, 0, src.width, src.height, 0, 0, dest.width, dest.height, GL_COLOR_BUFFER_BIT, filter);
         } finally {
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oldDraw);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, oldRead);
             if (scissor) glEnable(GL_SCISSOR_TEST);
         }
     }
@@ -67,9 +83,8 @@ final class Capture {
     void begin(int w, int h) {
         drawingMenu = false;
         blur = 0;
-        if (layer.width != w || layer.height != h) layer.resize(w, h, Minecraft.ON_OSX);
-        layer.clear(Minecraft.ON_OSX);
-        layer.bindWrite(true);
+        if (layer.width != w || layer.height != h) layer.resize(w, h);
+        clear(layer);
     }
 
     // Keep the HUD intact for the replay while the game blurs a copy on the main target.
@@ -79,26 +94,24 @@ final class Capture {
     void beginMenu(int radius) {
         blur = Math.min(Track.MAX_BLUR, (float)radius / layer.height);
         if (menu == null) {
-            menu = new TextureTarget(layer.width, layer.height, true, Minecraft.ON_OSX);
-            menu.setClearColor(0, 0, 0, 0);
+            menu = new TextureTarget("POV UI", layer.width, layer.height, true);
         } else if (menu.width != layer.width || menu.height != layer.height) {
-            menu.resize(layer.width, layer.height, Minecraft.ON_OSX);
+            menu.resize(layer.width, layer.height);
         }
-        menu.clear(Minecraft.ON_OSX);
+        clear(menu);
         drawingMenu = true;
     }
 
     void mergeMenu() {
         if (!drawingMenu) return;
-        layer.bindWrite(true);
-        UiBlit.composite(menu.getColorTextureId());
+        UiBlit.composite(menu, layer);
     }
 
     private int shapeId(Minecraft mc) {
         if (!nativeCursor) return 0;
         try {
             boolean overGame = mc.isWindowActive() && GLFW.glfwGetWindowAttrib(
-                    mc.getWindow().getWindow(), GLFW.GLFW_HOVERED) == GLFW.GLFW_TRUE;
+                    mc.getWindow().handle(), GLFW.GLFW_HOVERED) == GLFW.GLFW_TRUE;
             long handle = WindowsCursor.current(overGame);
             Integer known = shapes.get(handle);
             if (known != null) return known;
@@ -121,7 +134,7 @@ final class Capture {
 
     private double now(Minecraft mc) {
         int tick = ((RecorderAccess)recorder).pov$tick();
-        var timer = mc.getTimer();
+        var timer = mc.getDeltaTracker();
         float partial = timer instanceof TimerAccess clock
                 ? clock.pov$uiPartialTick() : timer.getGameTimeDeltaPartialTick(true);
         // Vanilla can restore an older residual on the frame that closes a paused menu.
@@ -236,14 +249,19 @@ final class Capture {
             w = Math.max(1, (int)Math.round(w * ratio));
             h = Math.max(1, (int)Math.round(h * ratio));
             if ((long)w*h>Track.MAX_PIXELS) w=Track.MAX_PIXELS/h;
-            if (reduced == null) reduced = new TextureTarget(w, h, false, Minecraft.ON_OSX);
-            else if (reduced.width != w || reduced.height != h) reduced.resize(w, h, Minecraft.ON_OSX);
+            if (reduced == null) reduced = new TextureTarget("POV UI", w, h, false);
+            else if (reduced.width != w || reduced.height != h) reduced.resize(w, h);
             copyColor(source, reduced, GL_LINEAR);
             source = reduced;
         }
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, source.frameBufferId);
-        glReadBuffer(GL_COLOR_ATTACHMENT0);
-        readback.issue(time, w, h, blur);
+        int oldRead = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
+        try {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(source));
+            glReadBuffer(GL_COLOR_ATTACHMENT0);
+            readback.issue(time, w, h, blur);
+        } finally {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, oldRead);
+        }
     }
 
     void submit(double time, int width, int height, byte[] pixels, float blur, Runnable recycle) {
@@ -262,7 +280,6 @@ final class Capture {
 
     void close() {
         readback.close();
-        RenderSystem.setShaderTexture(0, 0);
         layer.destroyBuffers();
         if (menu != null) menu.destroyBuffers();
         if (reduced != null) reduced.destroyBuffers();

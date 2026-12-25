@@ -24,20 +24,26 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class GameRendererMixin {
     @Shadow protected abstract void bobHurt(PoseStack stack, float tick);
     @Shadow protected abstract void bobView(PoseStack stack, float tick);
-    @WrapMethod(method = "renderLevel")
-    private void pov$world(DeltaTracker timer, Operation<Void> original) {
+    // Camera.setup now precedes renderLevel. Resolve the POV before setup, including on frame zero.
+    @WrapMethod(method = "render")
+    private void pov$frame(DeltaTracker timer, boolean renderLevel, Operation<Void> original) {
         try {
-            PovRenderer.beginWorld();
-            original.call(timer);
+            if (renderLevel) PovRenderer.beginWorld();
+            original.call(timer, renderLevel);
         } finally {
             PovRenderer.endWorld();
         }
     }
 
+    @Inject(method = "renderLevel", at = @At("RETURN"))
+    private void pov$endWorld(CallbackInfo ci) {
+        PovRenderer.endWorld();
+    }
+
     @ModifyExpressionValue(method = "renderLevel", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/GameRenderer;getFov(Lnet/minecraft/client/Camera;FZ)D"))
-    private double pov$fov(double value) {
-        return PovRenderer.fov(value);
+            target = "Lnet/minecraft/client/renderer/GameRenderer;getFov(Lnet/minecraft/client/Camera;FZ)F", ordinal = 0))
+    private float pov$fov(float value) {
+        return (float)PovRenderer.fov(value);
     }
 
     @ModifyArg(method = "renderLevel", at = @At(value = "INVOKE",
@@ -78,12 +84,13 @@ abstract class GameRendererMixin {
             target = "Lnet/minecraft/client/gui/Gui;render(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/client/DeltaTracker;)V"))
     private void pov$begin(Gui gui, GuiGraphics graphics, DeltaTracker timer, Operation<Void> original) {
         if (!PovRenderer.begin(graphics)) original.call(gui, graphics, timer);
-        PovCapture.afterHud(graphics);
+        PovCapture.afterHud();
     }
 
-    @WrapOperation(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphics;flush()V"))
-    private void pov$finish(GuiGraphics graphics, Operation<Void> original) {
-        original.call(graphics);
+    @Inject(method = "render", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/render/GuiRenderer;render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V",
+            shift = At.Shift.AFTER))
+    private void pov$finish(CallbackInfo ci) {
         PovCapture.finish();
     }
 }

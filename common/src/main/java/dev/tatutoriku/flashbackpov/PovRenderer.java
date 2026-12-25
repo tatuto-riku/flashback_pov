@@ -90,7 +90,7 @@ public final class PovRenderer {
         if (server != null && replayLayer && FlashbackPov.settings.playback && playback != null && playback.server == server) {
             return playback.draw(mc, graphics);
         }
-        PovCapture.beginHud(mc, graphics);
+        PovCapture.beginHud(mc);
         return false;
     }
 

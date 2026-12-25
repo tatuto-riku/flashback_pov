@@ -1,6 +1,6 @@
 package dev.tatutoriku.flashbackpov.mixin;
 
-import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import dev.tatutoriku.flashbackpov.PovCapture;
 import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;

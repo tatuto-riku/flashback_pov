@@ -6,7 +6,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import dev.tatutoriku.flashbackpov.PovRenderer;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,7 +18,7 @@ abstract class HandProgressMixin {
     @WrapMethod(method = "renderArmWithItem")
     private void pov$hand(AbstractClientPlayer player, float partial, float pitch, InteractionHand hand,
                           float swing, ItemStack stack, float equip, PoseStack pose,
-                          MultiBufferSource buffers, int light, Operation<Void> original) {
+                          SubmitNodeCollector buffers, int light, Operation<Void> original) {
         var recorded = PovRenderer.handProgress(player, hand == InteractionHand.MAIN_HAND, swing, equip);
         if (recorded != null) {
             swing = recorded.swing();

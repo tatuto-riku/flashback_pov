@@ -2,7 +2,7 @@ package dev.tatutoriku.flashbackpov;
 
 import com.moulberry.flashback.record.Recorder;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.ReceivingLevelScreen;
+import net.minecraft.client.gui.screens.LevelLoadingScreen;
 
 /** Each Flashback recorder owns its toggle, including recordings started by command. */
 public interface PovRecording {
@@ -20,7 +20,7 @@ public interface PovRecording {
         if (!settings.screens || !settings.pausedMenus || !active(recorder) || recorder.isPaused()) return false;
         var mc = Minecraft.getInstance();
         return mc.player != null && mc.screen != null && mc.getOverlay() == null
-                && !(mc.screen instanceof ReceivingLevelScreen);
+                && !(mc.screen instanceof LevelLoadingScreen);
     }
 
     static boolean pausedScreen(Minecraft mc, Recorder recorder) {

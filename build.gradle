@@ -1,17 +1,16 @@
 plugins { id 'base' }
 
-// Run each loader in its own Gradle process to isolate Loom and NeoGradle.
+// Keep the same root build commands as the 1.21.1 branch.
 
 version = mod_version
 subprojects { loader ->
-    def wrapper = loader.name == 'fabric' ? loader.projectDir : rootDir
+    def wrapper = loader.projectDir
     def windows = System.getProperty('os.name').startsWith('Windows')
     def launcher = new File(wrapper, windows ? 'gradlew.bat' : 'gradlew')
     def forwarded = ["-Dorg.gradle.jvmargs=${project.property('org.gradle.jvmargs')}".toString()]
     if (gradle.startParameter.offline) forwarded << '--offline'
     if (gradle.startParameter.rerunTasks) forwarded << '--rerun-tasks'
     gradle.startParameter.projectProperties.each { key, value ->
-        if (key == 'flashbackMappedJar') value = rootProject.file(value).absolutePath
         forwarded << "-P${key}=${value}".toString()
     }
 
@@ -32,6 +31,7 @@ subprojects { loader ->
         dependsOn 'buildLoader'
         from layout.buildDirectory.file("libs/${artifact}")
         into rootProject.layout.buildDirectory.dir('libs')
+        rename { it.replace('.jar', '+mc' + rootProject.minecraft_version + '.jar') }
     }
 }
 

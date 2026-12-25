@@ -1,6 +1,7 @@
 package dev.tatutoriku.flashbackpov;
 
-import com.mojang.blaze3d.platform.TextureUtil;
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.moulberry.flashback.playback.ReplayServer;
 import dev.tatutoriku.flashbackpov.mixin.ServerAccess;
@@ -11,8 +12,6 @@ import dev.tatutoriku.flashbackpov.track.RecordingRanges;
 import com.sun.jna.Platform;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL12;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -29,12 +28,13 @@ final class Playback {
     private Motion.Frame frame;
     private double time;
     private boolean active, motionFailed;
-    private int cursorTexture = -1, cursorId = -1;
+    private TextureTarget texture, cursorTexture;
+    private int cursorId = -1;
     private CursorShape shape;
     private long uploaded = -1;
     private long opacityRevision = -1;
     private boolean opaque;
-    private int texture = -1, width, height;
+    private int width, height;
     private ByteBuffer transfer;
     private boolean failed;
 
@@ -113,10 +113,9 @@ final class Playback {
         try {
             if (!reader.seek(time) || !reader.hasData()) return false;
             if (uploaded != reader.revision()) upload();
-            graphics.flush();
             var window = mc.getWindow();
-            UiRect rect = UiRect.fit(width, height, (float)(window.getWidth() / window.getGuiScale()),
-                    (float)(window.getHeight() / window.getGuiScale()));
+            UiRect rect = UiRect.fit(width, height, (float)window.getWidth() / window.getGuiScale(),
+                    (float)window.getHeight() / window.getGuiScale());
             // Menus record only the UI. The replay's own world shows through, blurred as it was live.
             if (reader.blur() > 0) UiBlit.blurWorld(reader.blur());
             // 0.6.5 to 0.6.7 stored paused menus as whole game images. Do not expose a
@@ -128,7 +127,6 @@ final class Playback {
                 }
                 if (opaque) {
                     graphics.fill(0, 0, window.getGuiScaledWidth(), window.getGuiScaledHeight(), 0xff000000);
-                    graphics.flush();
                 }
             }
             UiBlit.blitLayer(texture, rect, reader.pixels(), width);
@@ -148,35 +146,20 @@ final class Playback {
     }
 
     private void upload() {
-        if (texture == -1) texture = TextureUtil.generateTextureId();
         if (width != reader.width() || height != reader.height()) {
             width = reader.width();
             height = reader.height();
-            TextureUtil.prepareImage(texture, width, height);
-            clampTexture(texture);
+            if (texture == null) texture = new TextureTarget("Recorded HUD", width, height, false);
+            else texture.resize(width, height);
         }
-        RenderSystem.bindTexture(texture);
         byte[] pixels = reader.pixels();
         int first = reader.firstRow(), rows = reader.endRow() - first;
         if (rows <= 0) return;
         if (transfer == null || transfer.capacity() < pixels.length) transfer = ByteBuffer.allocateDirect(pixels.length);
         transfer.clear().put(pixels, first * width * 4, rows * width * 4).flip();
-        unpack();
-        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, first, width, rows, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, transfer);
+        RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture.getColorTexture(),
+                transfer, NativeImage.Format.RGBA, 0, 0, 0, first, width, rows);
         uploaded = reader.revision();
-    }
-
-    private static void unpack() {
-        GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, 0);
-        GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, 0);
-        GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, 0);
-    }
-
-    // Avoid repeating the left edge of the cursor at the right edge on fractional positions.
-    private static void clampTexture(int id) {
-        RenderSystem.bindTexture(id);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
     }
 
     private void drawPointer(GuiGraphics graphics, Motion.Pointer pointer, UiRect rect) {
@@ -190,13 +173,11 @@ final class Playback {
                 FlashbackPov.LOG.warn("Cursor shape unavailable", e);
             }
             if (shape != null) {
-                if (cursorTexture == -1) cursorTexture = TextureUtil.generateTextureId();
-                TextureUtil.prepareImage(cursorTexture, shape.width(), shape.height());
-                clampTexture(cursorTexture);
+                if (cursorTexture == null) cursorTexture = new TextureTarget("POV cursor", shape.width(), shape.height(), false);
+                else cursorTexture.resize(shape.width(), shape.height());
                 ByteBuffer upload = ByteBuffer.allocateDirect(shape.rgba().length).put(shape.rgba()).flip();
-                unpack();
-                GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, shape.width(), shape.height(),
-                        GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, upload);
+                RenderSystem.getDevice().createCommandEncoder().writeToTexture(cursorTexture.getColorTexture(),
+                        upload, NativeImage.Format.RGBA, 0, 0, 0, 0, shape.width(), shape.height());
             }
         }
         if (shape == null) {
@@ -215,26 +196,23 @@ final class Playback {
 
     private static void drawCursor(GuiGraphics graphics, Track.Cursor cursor, UiRect rect) {
         var pose = graphics.pose();
-        pose.pushPose();
+        pose.pushMatrix();
         float unit = rect.height() / 360;
-        pose.translate(rect.mapX(cursor.x()), rect.mapY(cursor.y()), 100);
-        pose.scale(unit, unit, 1);
+        pose.translate(rect.mapX(cursor.x()), rect.mapY(cursor.y()));
+        pose.scale(unit, unit);
         for (int y = 0; y < ARROW.length; y++) {
             for (int x = 0; x < ARROW[y].length(); x++) {
                 char pixel = ARROW[y].charAt(x);
                 if (pixel != ' ') graphics.fill(x, y, x + 1, y + 1, pixel == '#' ? 0xFF151515 : 0xFFFFFFFF);
             }
         }
-        pose.popPose();
-        graphics.flush();
+        pose.popMatrix();
     }
 
     void close() {
-        RenderSystem.setShaderTexture(0, 0);
-        if (cursorTexture != -1) TextureUtil.releaseTextureId(cursorTexture);
-        cursorTexture = -1;
-        if (texture != -1) TextureUtil.releaseTextureId(texture);
-        texture = -1;
+        if (cursorTexture != null) cursorTexture.destroyBuffers();
+        if (texture != null) texture.destroyBuffers();
+        texture = cursorTexture = null;
         transfer = null;
         try { if (reader!=null) reader.close(); }
         catch (IOException e) { FlashbackPov.LOG.debug("Closing POV track", e); }
