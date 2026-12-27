@@ -14,6 +14,26 @@ import org.spongepowered.asm.mixin.Mixin;
 
 @Mixin(FirstPersonHandsAndItemsRenderer.class)
 abstract class HandProgressMixin {
+    @WrapMethod(method = "submitHandsWithItems")
+    private void pov$sway(float partial, PoseStack pose, SubmitNodeCollector buffers,
+                          PlayerRenderState player, FirstPersonHandsAndItemsRenderState state,
+                          Operation<Void> original) {
+        float x = state.xBob, y = state.yBob;
+        var sway = PovRenderer.handSway(state.viewXRot - x, state.viewYRot - y);
+        if (sway == null) {
+            original.call(partial, pose, buffers, player, state);
+            return;
+        }
+        try {
+            state.xBob = state.viewXRot - sway.pitch();
+            state.yBob = state.viewYRot - sway.yaw();
+            original.call(partial, pose, buffers, player, state);
+        } finally {
+            state.xBob = x;
+            state.yBob = y;
+        }
+    }
+
     // Vanilla and Flashback both reach this point, including the Iris first-person passes.
     // Override render arguments only. Never swing the editor player or change gameplay state.
     @WrapMethod(method = "submitArmWithItem")

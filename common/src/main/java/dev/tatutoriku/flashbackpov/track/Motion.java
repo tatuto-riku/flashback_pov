@@ -10,7 +10,9 @@ import java.util.*;
 /** Small samples independent of UI readback. Times are Flashback ticks including the render fraction. */
 public final class Motion {
     private static final int LEGACY = 0x504F4D01;
-    private static final int MAGIC = 0x504F4D02;
+    private static final int HANDS = 0x504F4D02;
+    private static final int SWAY = 0x504F4D03;
+    private static final int MAGIC = 0x504F4D04;
     private static final int MAX_SAMPLES = 1024;
     public record View(double x, double y, double z, float yaw, float pitch, float fov,
                        float dx, float dy, float dz, Quaternionf tilt) {
@@ -83,7 +85,33 @@ public final class Motion {
         }
     }
 
-    public record Frame(double time, View view, Pointer pointer, Hand mainHand, Hand offHand) {
+    // Shared pitch/yaw lag before vanilla applies its 0.1 hand rotation factor.
+    public record Sway(float pitch, float yaw) {
+        public static Sway of(float pitch, float yaw) {
+            return Math.abs(pitch) <= 360 && Math.abs(yaw) <= 360 ? new Sway(pitch, yaw) : null;
+        }
+
+        private static Sway blend(Sway a, Sway b, float t) {
+            if (a == null || b == null) return a;
+            return new Sway(a.pitch + (b.pitch - a.pitch) * t, a.yaw + (b.yaw - a.yaw) * t);
+        }
+    }
+
+    // null is an older recording; NONE explicitly clears a previous block selection.
+    public record Outline(boolean visible, long position) {
+        public static final Outline NONE = new Outline(false, 0);
+    }
+
+    public record Frame(double time, View view, Pointer pointer, Hand mainHand, Hand offHand,
+                        Sway sway, Outline outline) {
+        public Frame(double time, View view, Pointer pointer, Hand mainHand, Hand offHand, Sway sway) {
+            this(time, view, pointer, mainHand, offHand, sway, null);
+        }
+
+        public Frame(double time, View view, Pointer pointer, Hand mainHand, Hand offHand) {
+            this(time, view, pointer, mainHand, offHand, null);
+        }
+
         public Frame(double time, View view, Pointer pointer) {
             this(time, view, pointer, null, null);
         }
@@ -106,7 +134,8 @@ public final class Motion {
             for (Frame f : frames) {
                 if ((int)f.time / Track.SEGMENT != segment) throw new IOException("Mixed POV segments");
                 out.writeByte((f.view != null ? 1 : 0) | (f.pointer != null ? 2 : 0)
-                        | (f.mainHand != null ? 4 : 0) | (f.offHand != null ? 8 : 0));
+                        | (f.mainHand != null ? 4 : 0) | (f.offHand != null ? 8 : 0) | (f.sway != null ? 16 : 0)
+                        | (f.outline == null ? 0 : f.outline.visible ? 64 : 32));
                 out.writeDouble(f.time);
                 if (f.view != null) f.view.write(out);
                 if (f.pointer != null) {
@@ -118,6 +147,11 @@ public final class Motion {
                 }
                 if (f.mainHand != null) f.mainHand.write(out);
                 if (f.offHand != null) f.offHand.write(out);
+                if (f.sway != null) {
+                    out.writeFloat(f.sway.pitch);
+                    out.writeFloat(f.sway.yaw);
+                }
+                if (f.outline != null && f.outline.visible) out.writeLong(f.outline.position);
             }
         }
     }
@@ -134,11 +168,17 @@ public final class Motion {
             if (index < 0 || Files.notExists(path)) return;
             try (var in = new DataInputStream(new BufferedInputStream(Files.newInputStream(path)))) {
                 int version = in.readInt();
-                if (version != MAGIC && version != LEGACY) throw new IOException("Bad POV motion version");
+                int maxFlags = switch (version) {
+                    case LEGACY -> 3;
+                    case HANDS -> 15;
+                    case SWAY -> 31;
+                    case MAGIC -> 95; // 32 (miss) and 64 (block) are mutually exclusive
+                    default -> throw new IOException("Bad POV motion version");
+                };
                 int count = 0;
                 for (int flags; (flags = in.read()) != -1;) {
                     double time = in.readDouble();
-                    if (++count > MAX_SAMPLES || flags > (version == LEGACY ? 3 : 15) || !Double.isFinite(time) || time < 0 ||
+                    if (++count > MAX_SAMPLES || flags > maxFlags || !Double.isFinite(time) || time < 0 ||
                             (int)time / Track.SEGMENT != index) throw new IOException("Invalid POV timing");
                     View view = (flags & 1) != 0 ? View.read(in) : null;
                     Pointer pointer = null;
@@ -150,9 +190,38 @@ public final class Motion {
                     }
                     Hand main = (flags & 4) != 0 ? Hand.read(in) : null;
                     Hand off = (flags & 8) != 0 ? Hand.read(in) : null;
-                    frames.put(time, new Frame(time, view, pointer, main, off));
+                    Sway sway = null;
+                    if ((flags & 16) != 0) {
+                        sway = Sway.of(in.readFloat(), in.readFloat());
+                        if (sway == null) throw new IOException("Invalid POV hand rotation");
+                    }
+                    Outline outline = (flags & 64) != 0 ? new Outline(true, in.readLong())
+                            : (flags & 32) != 0 ? Outline.NONE : null;
+                    frames.put(time, new Frame(time, view, pointer, main, off, sway, outline));
                 }
             }
+        }
+
+        // Older recordings only contain the camera. Approximate vanilla's half-lag per tick
+        // from recorded angular changes, independent of preview speed, frame rate and seek order.
+        private Frame withSway(Frame frame) {
+            if (frame.sway != null || frame.view == null) return frame;
+            Frame current = frame;
+            double pitch = 0, yaw = 0;
+            while (frame.time - current.time < 12) {
+                var entry = frames.lowerEntry(current.time);
+                if (entry == null) break;
+                Frame prev = entry.getValue();
+                if (prev.view == null || current.time - prev.time > 2) break;
+                View a = prev.view, b = current.view;
+                if (Math.abs(b.x-a.x) > 8 || Math.abs(b.y-a.y) > 8 || Math.abs(b.z-a.z) > 8) break;
+                double weight = Math.pow(0.5, frame.time - current.time);
+                pitch += weight * (b.pitch - a.pitch);
+                yaw += weight * Math.IEEEremainder(b.yaw - a.yaw, 360);
+                current = prev;
+            }
+            return new Frame(frame.time, frame.view, frame.pointer, frame.mainHand, frame.offHand,
+                    Sway.of((float)pitch, (float)yaw), frame.outline);
         }
 
         public Frame at(double time, boolean interpolateLook) throws IOException {
@@ -172,11 +241,11 @@ public final class Motion {
             var lo = frames.floorEntry(time);
             var hi = frames.ceilingEntry(time);
             if (hi != null && hi.getKey() >= rangeEnd) hi = null;
-            if (lo == null) return hi != null && time < 3 && hi.getKey() < 3 ? hi.getValue() : null;
-            Frame a = lo.getValue();
+            if (lo == null) return hi != null && time < 3 && hi.getKey() < 3 ? withSway(hi.getValue()) : null;
+            Frame a = withSway(lo.getValue());
             if (time - a.time > 3) return null;
             if (hi == null || time == a.time || hi.getKey() - a.time > 2) return a;
-            Frame b = hi.getValue();
+            Frame b = withSway(hi.getValue());
             float t = (float)((time - a.time) / (b.time - a.time));
             View view = a.view != null && b.view != null ? a.view.blend(b.view, t, interpolateLook) : a.view;
             Pointer p = a.pointer;
@@ -184,7 +253,7 @@ public final class Motion {
                 p = new Pointer(p.position.lerp(b.pointer.position, t), p.shape, p.width, p.height);
             }
             return new Frame(time, view, p, Hand.blend(a.mainHand, b.mainHand, t),
-                    Hand.blend(a.offHand, b.offHand, t));
+                    Hand.blend(a.offHand, b.offHand, t), Sway.blend(a.sway, b.sway, t), a.outline);
         }
     }
 }

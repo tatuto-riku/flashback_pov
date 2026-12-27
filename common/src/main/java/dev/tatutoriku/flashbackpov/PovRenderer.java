@@ -5,6 +5,14 @@ import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.state.EditorStateManager;
 import dev.tatutoriku.flashbackpov.track.Motion;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.AbstractClientPlayer;
 
@@ -17,18 +25,28 @@ public final class PovRenderer {
     private static Motion.View view;
     private static AbstractClientPlayer target;
     private static boolean renderingWorld, replayLayer;
+    private static HitResult outlineHit;
+    private static boolean outlineResolved;
 
     private PovRenderer() {}
 
     public static AbstractClientPlayer cameraTarget() {
-        return renderingWorld && target != null && RenderSystem.isOnRenderThread() ? target : null;
+        // In 26.4 Minecraft.getCameraEntity() already reads the main camera. Only
+        // bind it during rendering so Flashback's seek/tick logic keeps its own camera.
+        return renderingWorld && RenderSystem.isOnRenderThread() ? handTarget() : null;
     }
 
     public static AbstractClientPlayer handTarget() {
-        return target != null && !target.isRemoved() && target.level() == Minecraft.getInstance().level ? target : null;
+        var player = target;
+        if (player == null || player.isRemoved()) return null;
+        var level = Minecraft.getInstance().level;
+        // A rewind can replace the player with another instance using the same ID.
+        return level != null && player.level() == level && level.getEntity(player.getId()) == player ? player : null;
     }
 
     public static void beginWorld() {
+        outlineHit = null;
+        outlineResolved = false;
         WorldClock.update();
         PovCapture.beginWorld();
         var mc = Minecraft.getInstance();
@@ -61,10 +79,54 @@ public final class PovRenderer {
         replayLayer = target != null || local;
     }
 
+    public static boolean watchingReplay() {
+        if (!replayLayer || playback == null || Flashback.isExporting()) return false;
+        var server = Flashback.getReplayServer();
+        return server == playback.server && !server.replayPaused && !server.isPaused()
+                && Minecraft.getInstance().isWindowActive();
+    }
+
     public static void resumeWorld() { renderingWorld = true; }
     public static void endWorld() { renderingWorld = false; }
 
     public static boolean firstPerson() { return renderingWorld && (target != null || view != null); }
+
+    // Minecraft.pick runs between update and extraction, while the editor camera is restored.
+    // Replace only the two render-time reads so editor controls keep their own hit result.
+    public static HitResult outlineHit(HitResult editor) {
+        if (!firstPerson() || playback == null) return editor;
+        if (!outlineResolved) {
+            outlineHit = resolveOutline();
+            outlineResolved = true;
+        }
+        return outlineHit;
+    }
+
+    private static HitResult resolveOutline() {
+        var player = handTarget();
+        if (player == null) return null;
+        var recorded = playback.outline();
+        if (recorded != null) {
+            if (!recorded.visible()) return null;
+            var pos = BlockPos.of(recorded.position());
+            return new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
+        }
+
+        // Old recordings have no pick data. Cast from the rendered eyes, not the
+        // remote player's pose (which can differ when swimming or crouching).
+        var camera = Minecraft.getInstance().gameRenderer.mainCamera();
+        var start = camera.position();
+        var direction = Vec3.directionFromRotation(camera.xRot(), camera.yRot());
+        var end = start.add(direction.scale(player.blockInteractionRange()));
+        var block = player.level().clip(new ClipContext(start, end, ClipContext.Block.OUTLINE,
+                ClipContext.Fluid.NONE, player));
+        if (block.getType() != HitResult.Type.BLOCK) return null;
+        double reach = player.entityInteractionRange();
+        var entity = ProjectileUtil.getEntityHitResult(player, start, end, new AABB(start, end).inflate(1),
+                e -> !e.isSpectator() && e.isPickable() && e != Minecraft.getInstance().player,
+                Math.min(reach * reach, start.distanceToSqr(block.getLocation())));
+        return entity == null ? block : null;
+    }
 
     public static Motion.View view() { return view; }
 
@@ -73,6 +135,13 @@ public final class PovRenderer {
         if (view == null) return value;
         var editor = EditorStateManager.getCurrent();
         return editor != null && editor.replayVisuals.overrideFov ? value : view.fov();
+    }
+
+    public static Motion.Sway handSway(float pitch, float yaw) {
+        if (!renderingWorld) return null;
+        if (target != null && playback != null) return view == null ? null : playback.sway();
+        PovCapture.recordSway(pitch, yaw);
+        return null;
     }
 
     public static Motion.Hand handProgress(boolean main, float swing, float equip) {

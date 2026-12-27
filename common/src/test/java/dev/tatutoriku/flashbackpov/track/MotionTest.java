@@ -120,6 +120,72 @@ class MotionTest {
         assertNull(Motion.Hand.of(0, Float.POSITIVE_INFINITY));
     }
 
+    @Test void outlineIsDiscreteAndMissDoesNotFallBackToEditorOnSeek() throws IOException {
+        var selected = new Motion.Outline(true, 0L);
+        var view = Motion.View.capture(0, 70, 0, 0, 0, 70, new Matrix4f());
+        Motion.append(root, List.of(new Motion.Frame(39.75, view, null, null, null, null, selected)));
+        Motion.append(root, List.of(new Motion.Frame(40.25, view, null, null, null, null, Motion.Outline.NONE),
+                new Motion.Frame(41, view, null, null, null, null, new Motion.Outline(true, -10L))));
+        var reader = new Motion.Reader(root);
+        assertEquals(selected, reader.at(40.1, true).outline());
+        assertEquals(Motion.Outline.NONE, reader.at(40.25, false).outline());
+        assertEquals(-10L, reader.at(41, false).outline().position());
+        assertEquals(selected, reader.at(39.75, false).outline());
+    }
+
+    @Test void previousCameraTrackUsesRaycastFallback() throws IOException {
+        var file = Files.createDirectories(root.resolve("flashback_pov")).resolve("motion_0.bin");
+        try (var out = new DataOutputStream(Files.newOutputStream(file))) {
+            out.writeInt(0x504F4D03);
+            out.writeByte(16);
+            out.writeDouble(2);
+            out.writeFloat(1);
+            out.writeFloat(2);
+        }
+        var frame = new Motion.Reader(root).at(2, false);
+        assertNull(frame.outline());
+        assertEquals(new Motion.Sway(1, 2), frame.sway());
+    }
+
+    @Test void recordedSwayIsInterpolatedAcrossSegments() throws IOException {
+        var a = new Motion.Sway(-4, 12);
+        var b = new Motion.Sway(2, 6);
+        Motion.append(root, List.of(new Motion.Frame(39.75, null, null, null, null, a)));
+        Motion.append(root, List.of(new Motion.Frame(40.25, null, null, null, null, b)));
+        var reader = new Motion.Reader(root);
+        assertEquals(new Motion.Sway(-1, 9), reader.at(40, false).sway());
+        assertEquals(b, reader.at(40.25, true).sway());
+        assertEquals(a, reader.at(39.75, true).sway());
+        assertEquals(a, reader.at(40, false, 40.25).sway());
+        assertNull(Motion.Sway.of(Float.NaN, 0));
+        assertNull(Motion.Sway.of(0, Float.POSITIVE_INFINITY));
+    }
+
+    @Test void previousFormatSwayDecaysAcrossYawWrapAndSurvivesSeeking() throws IOException {
+        var file = Files.createDirectories(root.resolve("flashback_pov")).resolve("motion_0.bin");
+        try (var out = new DataOutputStream(Files.newOutputStream(file))) {
+            out.writeInt(0x504F4D02);
+            for (int tick : new int[]{0, 1, 2, 3, 8}) {
+                out.writeByte(5);
+                out.writeDouble(tick);
+                for (int i = 0; i < 3; i++) out.writeDouble(0);
+                out.writeFloat(tick == 0 ? 179 : -179);
+                out.writeFloat(tick == 0 ? 0 : 12);
+                out.writeFloat(70);
+                for (int i = 0; i < 6; i++) out.writeFloat(0);
+                out.writeFloat(1);
+                out.writeFloat(0);
+                out.writeFloat(0);
+            }
+        }
+        var reader = new Motion.Reader(root);
+        assertEquals(new Motion.Sway(0, 0), reader.at(0, false).sway());
+        assertEquals(new Motion.Sway(3, .5f), reader.at(3, false).sway());
+        assertEquals(new Motion.Sway(0, 0), reader.at(8, false).sway());
+        assertEquals(new Motion.Sway(12, 2), reader.at(1, true).sway());
+        assertEquals(new Motion.Sway(6, 1), reader.at(2, false).sway());
+    }
+
     @Test void oldMotionHasNoHandOverride() throws IOException {
         var file = Files.createDirectories(root.resolve("flashback_pov")).resolve("motion_0.bin");
         try (var out = new DataOutputStream(Files.newOutputStream(file))) {

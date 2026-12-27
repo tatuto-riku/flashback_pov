@@ -4,6 +4,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.record.Recorder;
 import dev.tatutoriku.flashbackpov.track.Motion;
+import dev.tatutoriku.flashbackpov.track.Track;
 import dev.tatutoriku.flashbackpov.mixin.GuiRendererAccess;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.render.GuiRenderer;
@@ -15,12 +16,13 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import org.joml.Matrix4fc;
 
 /**
- * Live recording side. Owns the {@link Capture} of Flashback's current recorder and redirects the HUD
+ * Live recording side. Owns the {@link Capture} of Flashback's current recorder and mirrors the HUD
  * and menus into its transparent layer on frames that take a UI sample. Render thread only.
  */
 public final class PovCapture {
     private static Capture capture;
-    /** True while vanilla HUD and menu draws are redirected into the capture layer. */
+    private static Track.Crosshair crosshair;
+    /** True while vanilla HUD and menu draws are mirrored into the capture layer. */
     private static boolean capturing;
     private static float replayBlur;
     private static boolean recording, hudOnly, hasVignette;
@@ -31,14 +33,17 @@ public final class PovCapture {
     private static Motion.View view;
     private static float fov;
     private static Motion.Hand mainHand, offHand;
+    private static Motion.Sway sway;
 
     private PovCapture() {}
 
     static void beginWorld() {
+        crosshair = null;
         replayBlur = 0;
         recording = hudOnly = hasVignette = false;
         view = null;
         mainHand = offHand = null;
+        sway = null;
     }
 
     static void recordFov(double value) { fov = (float)value; }
@@ -55,6 +60,10 @@ public final class PovCapture {
         if (camera.entity() != mc.player || !mc.options.getCameraType().isFirstPerson()) return;
         var p = camera.position();
         view = Motion.View.capture(p.x, p.y, p.z, camera.yRot(), camera.xRot(), fov, transform);
+    }
+
+    static void recordSway(float pitch, float yaw) {
+        if (view != null) sway = Motion.Sway.of(pitch, yaw);
     }
 
     static void recordHand(AbstractClientPlayer player, boolean main, float swing, float equip) {
@@ -90,6 +99,16 @@ public final class PovCapture {
         return hudOnly ? separate(hud, graphics) : graphics;
     }
 
+    private static final GuiRenderState reticle = new GuiRenderState();
+
+    public static GuiGraphicsExtractor crosshair(GuiGraphicsExtractor graphics, int x, int y, int w, int h) {
+        if (!recording) return graphics;
+        var window = Minecraft.getInstance().getWindow();
+        float scale = (float)window.getGuiScale();
+        crosshair = Track.Crosshair.at(x, y, w, h, window.getWidth() / scale, window.getHeight() / scale);
+        return separate(reticle, graphics);
+    }
+
     public static GuiGraphicsExtractor vignette(GuiGraphicsExtractor graphics) {
         hasVignette = recording;
         return recording ? separate(vignette, graphics) : graphics;
@@ -116,6 +135,7 @@ public final class PovCapture {
     public static void draw(GuiRenderer gui, Runnable draw) {
         if (replayBlur > 0) UiBlit.blurWorld(replayBlur);
         if (hasVignette) drawLayer(gui, vignette);
+        if (crosshair != null) drawLayer(gui, reticle);
         if (recording) beginHud(Minecraft.getInstance());
         if (hudOnly) {
             drawLayer(gui, hud);
@@ -137,17 +157,15 @@ public final class PovCapture {
         var main = mc.gameRenderer.mainRenderTarget();
         if (main.width <= 0 || main.height <= 0) return;
         if (capture == null) capture = new Capture(recorder, main.width, main.height);
-        capture.sampleMotion(mc, view, mainHand, offHand, main.width, main.height);
-        boolean stableMenu = mc.gui.screen() != null && FlashbackPov.settings.screens
-                && (pausedMenu || mc.options.getMenuBackgroundBlurriness() > 0);
-        if (capture.prepareUi(stableMenu)) {
+        capture.sampleMotion(mc, view, mainHand, offHand, sway, main.width, main.height);
+        if (capture.prepareUi()) {
             capture.begin(main.width, main.height);
             capturing = true;
         }
     }
 
-    public static RenderTarget target(RenderTarget main) {
-        return capturing ? capture.activeLayer() : main;
+    public static RenderTarget recordingLayer() {
+        return capturing ? capture.activeLayer() : null;
     }
 
     public static void blurMenu(Runnable blur) {
@@ -156,7 +174,6 @@ public final class PovCapture {
             blur.run();
             return;
         }
-        UiBlit.composite(capture.activeLayer(), Minecraft.getInstance().gameRenderer.mainRenderTarget());
         blur.run();
         capture.beginMenu(radius);
     }
@@ -164,15 +181,11 @@ public final class PovCapture {
     private static void finish() {
         if (!capturing) return;
         capturing = false;
-        Minecraft mc = Minecraft.getInstance();
         try {
-            capture.sample();
+            capture.sample(crosshair);
         } catch (RuntimeException e) {
             capture.failed = true;
             FlashbackPov.LOG.error("Failed to read the UI layer", e);
-        } finally {
-            // With blur, the live HUD was already composited before the menu opened.
-            UiBlit.composite(capture.activeLayer(), mc.gameRenderer.mainRenderTarget());
         }
     }
 

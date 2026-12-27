@@ -1,5 +1,6 @@
 package dev.tatutoriku.flashbackpov;
 
+import dev.tatutoriku.flashbackpov.track.Track;
 import java.util.ArrayDeque;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Semaphore;
@@ -16,6 +17,7 @@ final class Readback implements AutoCloseable {
         int bytes, w, h;
         double time;
         float blur;
+        Track.Crosshair crosshair;
     }
 
     private final ArrayDeque<Slot> pending = new ArrayDeque<>();
@@ -30,7 +32,7 @@ final class Readback implements AutoCloseable {
 
     boolean full() { return pending.size() >= 3; }
 
-    void issue(double time, RenderTarget source, float blur) {
+    void issue(double time, RenderTarget source, float blur, Track.Crosshair crosshair) {
         var slot = free.isEmpty() ? new Slot() : free.removeFirst();
         var device = RenderSystem.getDevice();
         int bytes = Math.multiplyExact(Math.multiplyExact(source.width, source.height), 4);
@@ -44,6 +46,7 @@ final class Readback implements AutoCloseable {
         slot.h = source.height;
         slot.time = time;
         slot.blur = blur;
+        slot.crosshair = crosshair;
         try {
             var encoder = device.createCommandEncoder();
             encoder.copyTextureToBuffer(source.getColorTexture(), slot.buffer, 0L, 0);
@@ -73,7 +76,7 @@ final class Readback implements AutoCloseable {
                 try (var mapped = slot.buffer.map(true, false)) {
                     mapped.data().get(pixels);
                 }
-                owner.submit(slot.time, slot.w, slot.h, pixels, slot.blur, () -> {
+                owner.submit(slot.time, slot.w, slot.h, pixels, slot.blur, slot.crosshair, () -> {
                     pool.offer(pixels);
                     if (!finish) copies.release();
                 });

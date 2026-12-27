@@ -31,7 +31,7 @@ final class Capture {
     private boolean nativeCursor = Platform.isWindows();
     private volatile boolean motionFailed;
     private TextureTarget reduced, menu;
-    private boolean drawingMenu, saveUi;
+    private boolean drawingMenu;
     private float blur;
     private ScreenSizes.Size screen;
     private double time, nextUi = -1, nextMotion = -1;
@@ -134,10 +134,10 @@ final class Capture {
     }
 
     boolean needsMotion(Minecraft mc) {
-        return !motionFailed && now(mc)>=nextMotion;
+        return !motionFailed && due(now(mc), nextMotion);
     }
 
-    void sampleMotion(Minecraft mc, Motion.View view, Motion.Hand mainHand, Motion.Hand offHand,
+    void sampleMotion(Minecraft mc, Motion.View view, Motion.Hand mainHand, Motion.Hand offHand, Motion.Sway sway,
                       int width, int height) {
         time = Math.max(previousEnd, now(mc));
         if (!inSegment) {
@@ -153,7 +153,7 @@ final class Capture {
                 catch (IOException e) { FlashbackPov.LOG.warn("Cannot save screen dimensions",e); }
             });
         }
-        if (motionFailed || time < nextMotion) return;
+        if (motionFailed || !due(time, nextMotion)) return;
         nextMotion = deadline(time, nextMotion, 20.0 / FlashbackPov.settings.motionFps);
         Motion.Pointer pointer = null;
         if (FlashbackPov.settings.cursor && FlashbackPov.settings.screens && mc.gui.screen() != null && !mc.mouseHandler.isMouseGrabbed()) {
@@ -162,7 +162,9 @@ final class Capture {
                     window.getGuiScaledWidth(), window.getGuiScaledHeight());
             if (pos != null) pointer = new Motion.Pointer(pos, shapeId(mc), window.getScreenWidth(), window.getScreenHeight());
         }
-        samples.add(new Motion.Frame(time, view, pointer, mainHand, offHand));
+        var block = mc.gameRenderer.gameRenderState().levelRenderState.blockOutlineRenderState;
+        var outline = block == null ? Motion.Outline.NONE : new Motion.Outline(true, block.pos().asLong());
+        samples.add(new Motion.Frame(time, view, pointer, mainHand, offHand, sway, outline));
     }
 
     void endTick(boolean close) {
@@ -187,20 +189,18 @@ final class Capture {
         }
     }
 
+    // The timer is millisecond-quantized. Don't miss a 60 Hz frame on a 16/17 ms cadence.
+    private static boolean due(double time, double next) {
+        return time + 0.04 >= next;
+    }
+
     // Keep fractional slack across frames. After a stall skip missed deadlines instead of bursting.
     private static double deadline(double time, double next, double step) {
         return next < 0 || time - next >= step ? time + step : next + step;
     }
 
-    boolean prepareUi(boolean stableMenu) {
-        if (failed) return false;
-        saveUi = needsUi();
-        // Keep the same blend and blur path between samples without reading more pixels.
-        return saveUi || (stableMenu && !failed);
-    }
-
-    private boolean needsUi() {
-        if (time < nextUi) return false;
+    boolean prepareUi() {
+        if (failed || !due(time, nextUi)) return false;
         try { readback.drain(false); }
         catch (RuntimeException e) {
             failed=true;
@@ -210,8 +210,7 @@ final class Capture {
         return !readback.full();
     }
 
-    void sample() {
-        if (!saveUi) return;
+    void sample(Track.Crosshair crosshair) {
         mergeMenu();
         nextUi = deadline(time, nextUi, 20.0 / FlashbackPov.settings.uiFps);
 
@@ -227,14 +226,14 @@ final class Capture {
             UiBlit.downscale(source, reduced);
             source = reduced;
         }
-        readback.issue(time, source, blur);
+        readback.issue(time, source, blur, crosshair);
     }
 
-    void submit(double time, int width, int height, byte[] pixels, float blur, Runnable recycle) {
+    void submit(double time, int width, int height, byte[] pixels, float blur, Track.Crosshair crosshair, Runnable recycle) {
         // Flashback drains this queue before exporting or discarding a recording.
         recorder.submitCustomTask(ignored -> {
             try {
-                if (!failed) writer.append(time, width, height, pixels, null, blur);
+                if (!failed) writer.append(time, width, height, pixels, null, blur, crosshair);
             } catch (IOException | RuntimeException e) {
                 failed = true;
                 FlashbackPov.LOG.error("Stopping POV capture for this recording", e);

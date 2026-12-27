@@ -5,6 +5,8 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.tatutoriku.flashbackpov.PovCapture;
 import dev.tatutoriku.flashbackpov.PovRenderer;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.gui.render.GuiRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -94,5 +96,11 @@ abstract class GameRendererMixin {
             target = "Lnet/minecraft/client/gui/render/GuiRenderer;render()V"))
     private void pov$draw(GuiRenderer gui, Operation<Void> original) {
         PovCapture.draw(gui, () -> original.call(gui));
+    }
+
+    @ModifyExpressionValue(method = "shouldRenderBlockOutline", at = @At(value = "FIELD",
+            target = "Lnet/minecraft/client/Minecraft;hitResult:Lnet/minecraft/world/phys/HitResult;"))
+    private HitResult pov$outline(HitResult editorHit) {
+        return PovRenderer.outlineHit(editorHit);
     }
 }
