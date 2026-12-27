@@ -1,5 +1,5 @@
 plugins {
-    id 'fabric-loom' version '1.17.21'
+    id 'net.fabricmc.fabric-loom' version '1.20.2'
     id 'maven-publish'
 }
 
@@ -28,26 +28,21 @@ configurations {
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings loom.officialMojangMappings()
-    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
-    modCompileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    compileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
     if (project.hasProperty('withModMenu')) {
-        modRuntimeOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
+        runtimeOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
     }
 
     // Flashback is required at runtime but remains a separate user-installed mod.
-    modImplementation "maven.modrinth:4das1Fjq:${project.flashback_version_id}"
+    implementation "maven.modrinth:4das1Fjq:${project.flashback_version_id}"
     flashbackDevBundle "maven.modrinth:4das1Fjq:${project.flashback_version_id}"
 
 }
 
 // Flashback bundles mixinconstraints, mixinsquared and lattice as nested jars (JiJ).
-// Loom does not expose nested jars of a dependency in the dev runtime, so extract them
-// while the build script is evaluated. Loom resolves mod dependencies during
-// configuration, so a task-based extraction would leave them out whenever the output
-// folder is empty (first run, after `clean`) and runClient would crash with
-// "ClassNotFoundException: ConstraintsMixinPlugin".
+// Make the nested libraries available on the development classpath only.
 def flashbackNestedDir = file("${rootDir}/.gradle/flashback-dev-runtime")
 def nestedJarPatterns = ['META-INF/jars/lattice-*.jar',
                          'META-INF/jars/mixinconstraints-*.jar',
@@ -66,7 +61,7 @@ if (!nestedStamp.isFile() || nestedStamp.text != flashbackBundle.absolutePath
     }
     nestedStamp.text = flashbackBundle.absolutePath
 }
-dependencies.add('modRuntimeOnly', fileTree(flashbackNestedDir) { include '*.jar' })
+dependencies.add('runtimeOnly', fileTree(flashbackNestedDir) { include '*.jar' })
 
 processResources {
     inputs.property 'version', project.version

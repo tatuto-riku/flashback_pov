@@ -83,8 +83,9 @@ abstract class StartExportWindowMixin {
         // Freeze the selection before the asynchronous file dialog returns, including queued jobs.
         cir.setReturnValue(cir.getReturnValue().thenApply(s -> s==null ? null : new ExportSettings(
                 s.name(),s.editorState(),s.initialCameraPosition(),s.initialCameraYaw(),s.initialCameraPitch(),
-                size.videoWidth(),size.videoHeight(),s.startTick(),s.endTick(),s.framerate(),s.resetRng(),
+                size.videoWidth(),size.videoHeight(),s.startTick(),s.endTick(),s.projection(),s.orthographicZoom(),
+                s.framerate(),s.resetRng(),s.depthMap(),
                 s.container(),s.codec(),s.encoder(),s.bitrate(),s.transparent(),s.ssaa(),s.noGui(),
-                s.recordAudio(),s.stereoAudio(),s.audioCodec(),s.output(),s.pngSequenceFormat())));
+                s.stereoAudio(),s.audioCodec(),s.output(),s.pngSequenceFormat())));
     }
 }

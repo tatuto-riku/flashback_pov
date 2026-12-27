@@ -2,7 +2,7 @@
 <h1 align="center">Flashback POV</h1>
 
 <p align="center">
-  Minecraft 1.21.11 &nbsp;·&nbsp; Fabric &nbsp;·&nbsp; Client-side
+  Minecraft 26.4 &nbsp;·&nbsp; Fabric &nbsp;·&nbsp; Client-side
 </p>
 
 Flashback POV adds a **First Person** track to [Flashback](https://modrinth.com/mod/flashback).
@@ -15,9 +15,9 @@ The replay keeps your camera movement, view bobbing, HUD, menus, and cursor toge
 
 <h1>Requirements</h1>
 
-- Minecraft 1.21.11 and Java 21
-- [Flashback](https://modrinth.com/mod/flashback) **0.39.10**
-- [Fabric Loader](https://fabricmc.net/) 0.17.3 or newer
+- Minecraft 26.4 and Java 25
+- [Flashback](https://modrinth.com/mod/flashback) **0.50.0**
+- [Fabric Loader](https://fabricmc.net/) 0.20.1 or newer
 - [Fabric API](https://modrinth.com/mod/fabric-api)
 - [Mod Menu](https://modrinth.com/mod/modmenu) (optional)
 
@@ -116,7 +116,8 @@ Recordings made with 0.6.7 or later preserve the swing and equip progress of eac
 This keeps poses such as holding an Iron Handle in Create Aeronautics. Mods that draw
 their own hands without using Minecraft’s first-person arm renderer may behave differently.
 
-Tested with Iris 1.10.8, Sodium 0.8.15, and Complementary Unbound r5.10.1 on Fabric 1.21.11.
+Tested on Fabric 26.4 with Vulkan and OpenGL. Shader testing used Vulkan with Iris 1.12.5,
+Sodium 0.9.4, and Complementary Unbound r5.10.1.
 Windows cursor capture uses the system pointer when available. Other platforms use a fallback arrow.
 The HUD under a menu stays sharp in the replay, and crosshair colors can differ from live gameplay.
 
@@ -125,9 +126,9 @@ When moving an edited replay to another computer, copy both the replay ZIP and i
 
 <h1>Building</h1>
 
-Use JDK 21 and run `./gradlew build` (Windows: `gradlew.bat build`).
-The Fabric JAR for Minecraft 1.21.11 is in `build/libs/`.
-For Minecraft 1.21.1 on Fabric or NeoForge, use the `1.21.1` branch.
+Use JDK 25 and run `./gradlew build` (Windows: `gradlew.bat build`).
+The Fabric JAR for Minecraft 26.4 is in `build/libs/`.
+For Fabric 1.21.11, use the `1.21.11` branch. For Minecraft 1.21.1 on Fabric or NeoForge, use the `1.21.1` branch.
 
 <h1>License</h1>
 

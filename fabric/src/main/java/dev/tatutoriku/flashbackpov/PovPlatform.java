@@ -14,7 +14,7 @@ public final class PovPlatform implements ClientModInitializer {
     @Override public void onInitializeClient() {
         FlashbackPov.initialize(FabricLoader.getInstance().getConfigDir());
         ScreenEvents.AFTER_INIT.register((mc,screen,w,h) ->
-                PovControls.addButtons(mc,screen,w,h,Screens.getButtons(screen)));
+                PovControls.addButtons(mc,screen,w,h,Screens.getWidgets(screen)));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(PovRenderer::disconnect));
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> PovRenderer.close());
     }

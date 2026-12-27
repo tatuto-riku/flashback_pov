@@ -1,6 +1,6 @@
 package dev.tatutoriku.flashbackpov;
 
-import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.moulberry.flashback.playback.ReplayServer;
@@ -11,7 +11,7 @@ import dev.tatutoriku.flashbackpov.track.CursorShape;
 import dev.tatutoriku.flashbackpov.track.RecordingRanges;
 import com.sun.jna.Platform;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -108,8 +108,8 @@ final class Playback {
         return main ? frame.mainHand() : frame.offHand();
     }
 
-    boolean draw(Minecraft mc, GuiGraphics graphics) {
-        if (!active || failed || reader==null || mc.options.hideGui) return false;
+    boolean draw(Minecraft mc, GuiGraphicsExtractor graphics) {
+        if (!active || failed || reader==null || mc.gui.hud.isHidden()) return false;
         try {
             if (!reader.seek(time) || !reader.hasData()) return false;
             if (uploaded != reader.revision()) upload();
@@ -117,7 +117,7 @@ final class Playback {
             UiRect rect = UiRect.fit(width, height, (float)window.getWidth() / window.getGuiScale(),
                     (float)window.getHeight() / window.getGuiScale());
             // Menus record only the UI. The replay's own world shows through, blurred as it was live.
-            if (reader.blur() > 0) UiBlit.blurWorld(reader.blur());
+            if (reader.blur() > 0) PovCapture.scheduleBlur(reader.blur());
             // 0.6.5 to 0.6.7 stored paused menus as whole game images. Do not expose a
             // moving replay in the margins of such a frozen, fitted screen.
             if (rect.x() >= 0.5f || rect.y() >= 0.5f) {
@@ -149,7 +149,7 @@ final class Playback {
         if (width != reader.width() || height != reader.height()) {
             width = reader.width();
             height = reader.height();
-            if (texture == null) texture = new TextureTarget("Recorded HUD", width, height, false);
+            if (texture == null) texture = new TextureTarget("Recorded HUD", width, height, GpuFormat.RGBA8_UNORM, null);
             else texture.resize(width, height);
         }
         byte[] pixels = reader.pixels();
@@ -158,11 +158,11 @@ final class Playback {
         if (transfer == null || transfer.capacity() < pixels.length) transfer = ByteBuffer.allocateDirect(pixels.length);
         transfer.clear().put(pixels, first * width * 4, rows * width * 4).flip();
         RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture.getColorTexture(),
-                transfer, NativeImage.Format.RGBA, 0, 0, 0, first, width, rows);
+                transfer, 0, 0, 0, first, width, rows);
         uploaded = reader.revision();
     }
 
-    private void drawPointer(GuiGraphics graphics, Motion.Pointer pointer, UiRect rect) {
+    private void drawPointer(GuiGraphicsExtractor graphics, Motion.Pointer pointer, UiRect rect) {
         if (pointer.shape() != cursorId) {
             cursorId = pointer.shape();
             shape = null;
@@ -173,11 +173,11 @@ final class Playback {
                 FlashbackPov.LOG.warn("Cursor shape unavailable", e);
             }
             if (shape != null) {
-                if (cursorTexture == null) cursorTexture = new TextureTarget("POV cursor", shape.width(), shape.height(), false);
+                if (cursorTexture == null) cursorTexture = new TextureTarget("POV cursor", shape.width(), shape.height(), GpuFormat.RGBA8_UNORM, null);
                 else cursorTexture.resize(shape.width(), shape.height());
                 ByteBuffer upload = ByteBuffer.allocateDirect(shape.rgba().length).put(shape.rgba()).flip();
                 RenderSystem.getDevice().createCommandEncoder().writeToTexture(cursorTexture.getColorTexture(),
-                        upload, NativeImage.Format.RGBA, 0, 0, 0, 0, shape.width(), shape.height());
+                        upload, 0, 0, 0, 0, shape.width(), shape.height());
             }
         }
         if (shape == null) {
@@ -194,7 +194,7 @@ final class Playback {
             "#.......#", "#....####", "#..#.#", "#.# #.#", "##  #.#", "     ##"
     };
 
-    private static void drawCursor(GuiGraphics graphics, Track.Cursor cursor, UiRect rect) {
+    private static void drawCursor(GuiGraphicsExtractor graphics, Track.Cursor cursor, UiRect rect) {
         var pose = graphics.pose();
         pose.pushMatrix();
         float unit = rect.height() / 360;

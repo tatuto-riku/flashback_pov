@@ -24,7 +24,6 @@ import java.util.UUID;
 /** Flashback filters positional sounds on its replay server before the client can hear them. */
 @Mixin(targets="com.moulberry.flashback.playback.ReplayServer$1", remap=false)
 abstract class ReplaySoundMixin {
-    // Loom remaps the inherited PlayerList.broadcast name for the Fabric production jar.
     @ModifyExpressionValue(method="broadcast", at=@At(value="FIELD",
             target="Lcom/moulberry/flashback/state/EditorState;audioSourceEntity:Ljava/util/UUID;"))
     private UUID pov$listener(UUID explicit, @Local(argsOnly=true) Packet<?> packet,

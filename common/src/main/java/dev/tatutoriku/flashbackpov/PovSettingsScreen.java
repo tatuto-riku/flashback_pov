@@ -1,7 +1,7 @@
 package dev.tatutoriku.flashbackpov;
 
 import com.moulberry.flashback.Flashback;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
@@ -115,20 +115,20 @@ final class PovSettingsScreen extends Screen {
         onClose();
     }
 
-    @Override public void onClose() { minecraft.setScreen(parent); }
+    @Override public void onClose() { minecraft.gui.setScreen(parent); }
 
-    private void section(GuiGraphics g, String name, int y) {
+    private void section(GuiGraphicsExtractor g, String name, int y) {
         var heading = text(name);
-        g.drawString(font, heading, left + 1, y, 0xFFA8E5FF);
+        g.text(font, heading, left + 1, y, 0xFFA8E5FF);
         g.fill(left + font.width(heading) + 9, y + 4, left + 304, y + 5, 0x70FFFFFF);
     }
 
-    @Override public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
-        super.render(g, mouseX, mouseY, partial);
-        g.drawCenteredString(font, title, width / 2, top + 3, 0xFFFFFFFF);
+    @Override public void extractRenderState(GuiGraphicsExtractor g) {
+        super.extractRenderState(g);
+        g.centeredText(font, title, width / 2, top + 3, 0xFFFFFFFF);
         section(g, "recording", top + 23);
         section(g, "replay", top + 158);
-        g.drawCenteredString(font, text(saveFailed ? "save_error" : "privacy"), width / 2, top + 197,
+        g.centeredText(font, text(saveFailed ? "save_error" : "privacy"), width / 2, top + 197,
                 saveFailed ? 0xFFFF8888 : 0xFFFFD692);
     }
 }

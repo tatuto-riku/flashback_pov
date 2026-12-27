@@ -5,7 +5,7 @@ import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.state.EditorStateManager;
 import dev.tatutoriku.flashbackpov.track.Motion;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.AbstractClientPlayer;
 
 /**
@@ -32,7 +32,6 @@ public final class PovRenderer {
         WorldClock.update();
         PovCapture.beginWorld();
         var mc = Minecraft.getInstance();
-        var previous = target;
         target = null;
         view = null;
         renderingWorld = true;
@@ -60,9 +59,9 @@ public final class PovRenderer {
         view = playback.prepare(time);
         if (playback.inGap()) target = null;
         replayLayer = target != null || local;
-        if (target != null && target != previous) mc.gameRenderer.itemInHandRenderer.tick();
     }
 
+    public static void resumeWorld() { renderingWorld = true; }
     public static void endWorld() { renderingWorld = false; }
 
     public static boolean firstPerson() { return renderingWorld && (target != null || view != null); }
@@ -76,21 +75,20 @@ public final class PovRenderer {
         return editor != null && editor.replayVisuals.overrideFov ? value : view.fov();
     }
 
-    public static Motion.Hand handProgress(AbstractClientPlayer player, boolean main, float swing, float equip) {
+    public static Motion.Hand handProgress(boolean main, float swing, float equip) {
         if (!renderingWorld) return null;
-        if (player == target && playback != null) return playback.hand(main);
-        PovCapture.recordHand(player, main, swing, equip);
+        if (target != null && playback != null) return playback.hand(main);
+        PovCapture.recordHand(Minecraft.getInstance().player, main, swing, equip);
         return null;
     }
 
     /** Replaces vanilla's HUD with the recorded UI when one is shown. Returns true if it did. */
-    public static boolean begin(GuiGraphics graphics) {
+    public static boolean begin(GuiGraphicsExtractor graphics) {
         var mc = Minecraft.getInstance();
         var server = Flashback.getReplayServer();
         if (server != null && replayLayer && FlashbackPov.settings.playback && playback != null && playback.server == server) {
             return playback.draw(mc, graphics);
         }
-        PovCapture.beginHud(mc);
         return false;
     }
 

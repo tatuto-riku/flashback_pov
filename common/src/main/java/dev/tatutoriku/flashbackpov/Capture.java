@@ -1,8 +1,7 @@
 package dev.tatutoriku.flashbackpov;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.opengl.GlDevice;
-import com.mojang.blaze3d.opengl.GlTexture;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.moulberry.flashback.record.Recorder;
@@ -20,9 +19,6 @@ import net.minecraft.client.Minecraft;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.*;
-import org.lwjgl.glfw.GLFW;
-
-import static org.lwjgl.opengl.GL30.*;
 
 final class Capture {
     final Recorder recorder;
@@ -48,36 +44,14 @@ final class Capture {
         var saver = ((RecorderAccess) recorder).pov$saver();
         folder = ((SaverAccess) saver).pov$folder();
         writer = new Track.Writer(folder);
-        layer = new TextureTarget("POV UI", w, h, true);
+        layer = new TextureTarget("POV UI", w, h, GpuFormat.RGBA8_UNORM, null);
     }
+
+    // Vector4f() defaults to opaque black. The world must show through undrawn pixels.
+    private static final org.joml.Vector4fc TRANSPARENT = new org.joml.Vector4f(0.0f);
 
     private static void clear(RenderTarget target) {
-        RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(
-                target.getColorTexture(), 0, target.getDepthTexture(), 1.0);
-    }
-
-    // PBO readback still uses OpenGL. Obtain the FBO owned by the current texture after every resize.
-    private static int framebuffer(RenderTarget target) {
-        var device = (GlDevice) RenderSystem.getDevice();
-        return ((GlTexture) target.getColorTexture()).getFbo(device.directStateAccess(), target.getDepthTexture());
-    }
-
-    private static void copyColor(RenderTarget src, RenderTarget dest, int filter) {
-        int oldDraw = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
-        int oldRead = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
-        boolean scissor = glIsEnabled(GL_SCISSOR_TEST);
-        if (scissor) glDisable(GL_SCISSOR_TEST);
-        try {
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(src));
-            glReadBuffer(GL_COLOR_ATTACHMENT0);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer(dest));
-            glDrawBuffer(GL_COLOR_ATTACHMENT0);
-            glBlitFramebuffer(0, 0, src.width, src.height, 0, 0, dest.width, dest.height, GL_COLOR_BUFFER_BIT, filter);
-        } finally {
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oldDraw);
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, oldRead);
-            if (scissor) glEnable(GL_SCISSOR_TEST);
-        }
+        RenderSystem.getDevice().createCommandEncoder().clearColorTexture(target.getColorTexture(), TRANSPARENT);
     }
 
     void begin(int w, int h) {
@@ -94,7 +68,7 @@ final class Capture {
     void beginMenu(int radius) {
         blur = Math.min(Track.MAX_BLUR, (float)radius / layer.height);
         if (menu == null) {
-            menu = new TextureTarget("POV UI", layer.width, layer.height, true);
+            menu = new TextureTarget("POV UI", layer.width, layer.height, GpuFormat.RGBA8_UNORM, null);
         } else if (menu.width != layer.width || menu.height != layer.height) {
             menu.resize(layer.width, layer.height);
         }
@@ -110,8 +84,7 @@ final class Capture {
     private int shapeId(Minecraft mc) {
         if (!nativeCursor) return 0;
         try {
-            boolean overGame = mc.isWindowActive() && GLFW.glfwGetWindowAttrib(
-                    mc.getWindow().handle(), GLFW.GLFW_HOVERED) == GLFW.GLFW_TRUE;
+            boolean overGame = mc.isWindowActive() && mc.getWindow().isFocused();
             long handle = WindowsCursor.current(overGame);
             Integer known = shapes.get(handle);
             if (known != null) return known;
@@ -183,10 +156,10 @@ final class Capture {
         if (motionFailed || time < nextMotion) return;
         nextMotion = deadline(time, nextMotion, 20.0 / FlashbackPov.settings.motionFps);
         Motion.Pointer pointer = null;
-        if (FlashbackPov.settings.cursor && FlashbackPov.settings.screens && mc.screen != null && !mc.mouseHandler.isMouseGrabbed()) {
+        if (FlashbackPov.settings.cursor && FlashbackPov.settings.screens && mc.gui.screen() != null && !mc.mouseHandler.isMouseGrabbed()) {
             var window = mc.getWindow();
-            var pos = Track.Cursor.at(mc.mouseHandler.xpos(), mc.mouseHandler.ypos(),
-                    window.getScreenWidth(), window.getScreenHeight());
+            var pos = Track.Cursor.at(mc.mouseHandler.getScaledXPos(window), mc.mouseHandler.getScaledYPos(window),
+                    window.getGuiScaledWidth(), window.getGuiScaledHeight());
             if (pos != null) pointer = new Motion.Pointer(pos, shapeId(mc), window.getScreenWidth(), window.getScreenHeight());
         }
         samples.add(new Motion.Frame(time, view, pointer, mainHand, offHand));
@@ -249,19 +222,12 @@ final class Capture {
             w = Math.max(1, (int)Math.round(w * ratio));
             h = Math.max(1, (int)Math.round(h * ratio));
             if ((long)w*h>Track.MAX_PIXELS) w=Track.MAX_PIXELS/h;
-            if (reduced == null) reduced = new TextureTarget("POV UI", w, h, false);
+            if (reduced == null) reduced = new TextureTarget("POV UI", w, h, GpuFormat.RGBA8_UNORM, null);
             else if (reduced.width != w || reduced.height != h) reduced.resize(w, h);
-            copyColor(source, reduced, GL_LINEAR);
+            UiBlit.downscale(source, reduced);
             source = reduced;
         }
-        int oldRead = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
-        try {
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(source));
-            glReadBuffer(GL_COLOR_ATTACHMENT0);
-            readback.issue(time, w, h, blur);
-        } finally {
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, oldRead);
-        }
+        readback.issue(time, source, blur);
     }
 
     void submit(double time, int width, int height, byte[] pixels, float blur, Runnable recycle) {

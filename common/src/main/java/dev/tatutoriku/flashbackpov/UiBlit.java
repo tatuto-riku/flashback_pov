@@ -1,54 +1,53 @@
 package dev.tatutoriku.flashbackpov;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.platform.DepthTestFunction;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import dev.tatutoriku.flashbackpov.mixin.GameRendererAccess;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.TextureFilteringMethod;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.render.TextureSetup;
-import net.minecraft.client.gui.render.state.BlitRenderState;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.fog.FogRenderer;
+import net.minecraft.client.renderer.BindGroupLayouts;
+import net.minecraft.client.renderer.RenderPassLayouts;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.state.gui.BlitRenderState;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix3x2f;
 
-import java.util.OptionalInt;
+import java.util.Optional;
 
 /** Screen-space drawing shared by capture and playback. Render thread only. */
 final class UiBlit {
     private UiBlit() {}
 
-    private static final RenderPipeline COMPOSITE = RenderPipeline.builder()
+    private static final RenderPipeline COMPOSITE = RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
             .withLocation(Identifier.fromNamespaceAndPath("flashback_pov", "pipeline/composite"))
-            .withVertexShader("core/screenquad").withFragmentShader("core/blit_screen")
-            .withSampler("InSampler").withBlend(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA)
-            .withDepthWrite(false).withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
-            .withVertexFormat(DefaultVertexFormat.EMPTY, VertexFormat.Mode.TRIANGLES).build();
+            .withVertexShader("core/screentriangle").withFragmentShader("core/blit_screen")
+            .withBindGroupLayout(BindGroupLayouts.IN_SAMPLER)
+            .withColorTargetState(new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA), 15))
+            .withPrimitiveTopology(PrimitiveTopology.TRIANGLES).build();
 
-    private static GameRendererAccess renderer() {
-        return (GameRendererAccess) Minecraft.getInstance().gameRenderer;
-    }
-
-    static void flush() {
-        var renderer = renderer();
-        renderer.pov$gui().render(renderer.pov$fog().getBuffer(FogRenderer.FogMode.NONE));
-    }
-
-    // These passes run after extraction. Preserve destination alpha for the menu + HUD recording.
     static void composite(RenderTarget source, RenderTarget dest) {
+        draw(source, dest, COMPOSITE, FilterMode.NEAREST);
+    }
+
+    static void downscale(RenderTarget source, RenderTarget dest) {
+        draw(source, dest, RenderPipelines.TRACY_BLIT, FilterMode.LINEAR);
+    }
+
+    private static void draw(RenderTarget source, RenderTarget dest, RenderPipeline pipeline, FilterMode filter) {
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                () -> "POV UI composite", dest.getColorTextureView(), OptionalInt.empty())) {
-            pass.setPipeline(COMPOSITE);
+                () -> "POV UI", RenderPassLayouts.COLOR_ONLY, dest.getColorTextureView())) {
+            pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
             RenderSystem.bindDefaultUniforms(pass);
-            pass.bindTexture("InSampler", source.getColorTextureView(),
-                    RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-            pass.draw(0, 3);
+            pass.setUniform("InSampler", source.getColorTextureView(),
+                    RenderSystem.getSamplerCache().getClampToEdge(filter));
+            pass.draw(3, 1, 0, 0);
         }
     }
 
@@ -75,14 +74,14 @@ final class UiBlit {
         var setup = TextureSetup.singleTexture(texture.getColorTextureView(),
                 RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
         var pose = new Matrix3x2f().translation(x, y).scale(w, h);
-        renderer().pov$state().submitGuiElement(new BlitRenderState(
-                RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA, setup, pose,
+        Minecraft.getInstance().gameRenderer.gameRenderState().guiRenderState.addGuiElement(new BlitRenderState(
+                GuiPipeline.TEXTURED_PREMULTIPLIED_ALPHA, setup, pose,
                 0, 0, 1, 1, 0, 1, top, bottom, -1, null));
     }
 
     static void blurWorld(float fraction) {
         var mc = Minecraft.getInstance();
-        int radius = Math.round(fraction * mc.getMainRenderTarget().height);
+        int radius = Math.round(fraction * mc.gameRenderer.mainRenderTarget().height);
         if (radius < 1) return;
         int original = mc.options.getMenuBackgroundBlurriness();
         try {
@@ -93,12 +92,13 @@ final class UiBlit {
         }
     }
 
-    // 1.21.11 reads the menu radius from the global uniform buffer, shared by subsequent passes.
+    // Restore the frame's original blur radius before the editor draws its own menus.
     private static void updateBlur(Minecraft mc, int radius) {
-        var window = mc.getWindow();
-        mc.gameRenderer.getGlobalSettingsUniform().update(window.getWidth(), window.getHeight(),
-                mc.options.glintStrength().get(), mc.level == null ? 0L : mc.level.getGameTime(),
-                mc.getDeltaTracker(), radius, mc.gameRenderer.getMainCamera(),
-                mc.options.textureFiltering().get() == TextureFilteringMethod.RGSS);
+        var frame = mc.gameRenderer.gameRenderState();
+        var level = frame.levelRenderState;
+        ((GameRendererAccess)mc.gameRenderer).pov$globals().update(frame.windowRenderState.width,
+                frame.windowRenderState.height, frame.optionsRenderState.glintStrength, level.gameTime,
+                level.worldPartialTicks, radius, level.cameraRenderState.pos,
+                frame.optionsRenderState.textureFiltering == TextureFilteringMethod.RGSS);
     }
 }

@@ -19,15 +19,15 @@ public interface PovRecording {
         var settings = FlashbackPov.settings;
         if (!settings.screens || !settings.pausedMenus || !active(recorder) || recorder.isPaused()) return false;
         var mc = Minecraft.getInstance();
-        return mc.player != null && mc.screen != null && mc.getOverlay() == null
-                && !(mc.screen instanceof LevelLoadingScreen);
+        return mc.player != null && mc.gui.screen() != null && mc.gui.overlay() == null
+                && !(mc.gui.screen() instanceof LevelLoadingScreen);
     }
 
     static boolean pausedScreen(Minecraft mc, Recorder recorder) {
-        if (mc.screen == null || !includePause(recorder)) return false;
+        if (mc.gui.screen() == null || !includePause(recorder)) return false;
         // Vanilla updates isPaused after swapping buffers, one frame after opening Esc.
         var server = mc.getSingleplayerServer();
-        return mc.isPaused() || (server != null && !server.isPublished() && mc.screen.isPauseScreen());
+        return mc.isPaused() || (server != null && !server.isPublished() && mc.gui.screen().isPauseScreen());
     }
 
     static void set(Recorder recorder, boolean enabled) {
