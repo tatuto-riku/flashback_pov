@@ -11,6 +11,62 @@ import static org.junit.jupiter.api.Assertions.*;
 class TrackTest {
     @TempDir Path root;
 
+    @Test void identicalSegmentsReuseImageUntilDeltaOrResize() throws IOException {
+        var writer = new Track.Writer(root);
+        byte[] hud = new byte[64 * 4];
+        hud[0] = 42;
+        var changed = hud.clone();
+        changed[200] = 3;
+        writer.append(0, 8, 8, hud, null);
+        writer.append(40, 8, 8, hud, null);
+        writer.append(41, 8, 8, changed, null);
+        writer.append(80, 16, 4, hud, null);
+        try (var reader = new Track.Reader(root)) {
+            assertTrue(reader.seek(0));
+            var image = reader.pixels();
+            long revision = reader.revision();
+            for (int i = 0; i < 50; i++) {
+                assertTrue(reader.seek(i % 2 == 0 ? 40 : 0));
+                assertSame(image, reader.pixels());
+                assertEquals(revision, reader.revision());
+            }
+            assertTrue(reader.seek(41));
+            assertArrayEquals(changed, reader.pixels());
+            assertTrue(reader.seek(40));
+            assertArrayEquals(hud, reader.pixels());
+            revision = reader.revision();
+            assertTrue(reader.seek(80));
+            assertTrue(reader.revision() > revision);
+            assertEquals(16, reader.width());
+            assertArrayEquals(hud, reader.pixels());
+        }
+    }
+
+    @Test void segmentSeedAndClearedBlocksSurviveBufferReuse() throws IOException {
+        var writer = new Track.Writer(root);
+        byte[] a = new byte[33 * 4];
+        a[0] = 1;
+        a[131] = 2;
+        byte[] b = new byte[a.length];
+        b[129] = 5;
+        writer.append(39.5, 33, 1, a, null);
+        writer.append(40.5, 33, 1, b, null);
+        writer.append(80, 33, 1, new byte[a.length], null);
+        writer.append(81, 33, 1, b, null);
+        try (var reader = new Track.Reader(root)) {
+            assertTrue(reader.seek(40));
+            assertArrayEquals(a, reader.pixels());
+            assertTrue(reader.seek(40.5));
+            assertArrayEquals(b, reader.pixels());
+            assertTrue(reader.seek(80));
+            assertArrayEquals(new byte[a.length], reader.pixels());
+            assertTrue(reader.seek(81));
+            assertArrayEquals(b, reader.pixels());
+            assertTrue(reader.seek(40));
+            assertArrayEquals(a, reader.pixels());
+        }
+    }
+
     @Test void roundTripReplayArchiveAndSeekInBothDirections() throws IOException {
         var writer = new Track.Writer(root);
         var expected = new ArrayList<byte[]>();

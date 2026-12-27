@@ -5,7 +5,7 @@
   "client": [
     "RecorderAccess", "SaverAccess", "GameRendererAccess", "ServerAccess", "ReplaySoundMixin", "ReplayExporterMixin", "WorldTickMixin", "WorldTimerMixin", "StartExportWindowMixin", "ButtonMixin", "GuiRendererMixin",
     "KeyframeAdapterMixin", "MinecraftMixin", "PlayerMixin", "TimerAccess", "OptionsMixin", "FlashbackMixin", "IrisHandMixin", "HandProgressMixin",
-    "GameRendererMixin", "GuiMixin", "BlendMixin", "CameraMixin", "RecorderMixin"
+    "GameRendererMixin", "LevelRendererMixin", "GuiMixin", "BlendMixin", "CameraMixin", "RecorderMixin"
   ],
   "injectors": { "defaultRequire": 1 }
 }

@@ -164,7 +164,7 @@ final class Capture {
         return !motionFailed && now(mc)>=nextMotion;
     }
 
-    void sampleMotion(Minecraft mc, Motion.View view, Motion.Hand mainHand, Motion.Hand offHand,
+    void sampleMotion(Minecraft mc, Motion.View view, Motion.Hand mainHand, Motion.Hand offHand, Motion.Outline outline,
                       int width, int height) {
         time = Math.max(previousEnd, now(mc));
         if (!inSegment) {
@@ -189,7 +189,7 @@ final class Capture {
                     window.getScreenWidth(), window.getScreenHeight());
             if (pos != null) pointer = new Motion.Pointer(pos, shapeId(mc), window.getScreenWidth(), window.getScreenHeight());
         }
-        samples.add(new Motion.Frame(time, view, pointer, mainHand, offHand));
+        samples.add(new Motion.Frame(time, view, pointer, mainHand, offHand, null, outline));
     }
 
     void endTick(boolean close) {
@@ -237,7 +237,7 @@ final class Capture {
         return !readback.full();
     }
 
-    void sample() {
+    void sample(Track.Crosshair crosshair) {
         if (!saveUi) return;
         mergeMenu();
         nextUi = deadline(time, nextUi, 20.0 / FlashbackPov.settings.uiFps);
@@ -258,17 +258,17 @@ final class Capture {
         try {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(source));
             glReadBuffer(GL_COLOR_ATTACHMENT0);
-            readback.issue(time, w, h, blur);
+            readback.issue(time, w, h, blur, crosshair);
         } finally {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, oldRead);
         }
     }
 
-    void submit(double time, int width, int height, byte[] pixels, float blur, Runnable recycle) {
+    void submit(double time, int width, int height, byte[] pixels, float blur, Track.Crosshair crosshair, Runnable recycle) {
         // Flashback drains this queue before exporting or discarding a recording.
         recorder.submitCustomTask(ignored -> {
             try {
-                if (!failed) writer.append(time, width, height, pixels, null, blur);
+                if (!failed) writer.append(time, width, height, pixels, null, blur, crosshair);
             } catch (IOException | RuntimeException e) {
                 failed = true;
                 FlashbackPov.LOG.error("Stopping POV capture for this recording", e);

@@ -12,6 +12,7 @@ import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.phys.HitResult;
 import org.spongepowered.asm.mixin.injection.At;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -22,6 +23,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(GameRenderer.class)
 abstract class GameRendererMixin {
+    @ModifyExpressionValue(method = "shouldRenderBlockOutline", at = @At(value = "FIELD",
+            target = "Lnet/minecraft/client/Minecraft;hitResult:Lnet/minecraft/world/phys/HitResult;"))
+    private HitResult pov$outline(HitResult editorHit) {
+        return PovRenderer.outlineHit(editorHit);
+    }
+
     @Shadow protected abstract void bobHurt(PoseStack stack, float tick);
     @Shadow protected abstract void bobView(PoseStack stack, float tick);
     // Camera.setup now precedes renderLevel. Resolve the POV before setup, including on frame zero.

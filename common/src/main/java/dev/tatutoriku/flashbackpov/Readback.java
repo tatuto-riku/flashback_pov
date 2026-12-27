@@ -1,6 +1,7 @@
 package dev.tatutoriku.flashbackpov;
 
 import java.nio.ByteBuffer;
+import dev.tatutoriku.flashbackpov.track.Track;
 import java.util.ArrayDeque;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Semaphore;
@@ -14,6 +15,7 @@ final class Readback implements AutoCloseable {
         int bytes, w, h;
         double time;
         float blur;
+        Track.Crosshair crosshair;
     }
 
     private final ArrayDeque<Slot> pending = new ArrayDeque<>();
@@ -28,7 +30,7 @@ final class Readback implements AutoCloseable {
 
     boolean full() { return pending.size() >= 3; }
 
-    void issue(double time, int width, int height, float blur) {
+    void issue(double time, int width, int height, float blur, Track.Crosshair crosshair) {
         var slot = free.isEmpty() ? new Slot() : free.removeFirst();
         int old = glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);
         int alignment = glGetInteger(GL_PACK_ALIGNMENT);
@@ -48,6 +50,7 @@ final class Readback implements AutoCloseable {
             slot.h = height;
             slot.time = time;
             slot.blur = blur;
+            slot.crosshair = crosshair;
             glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, 0L);
             slot.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
             pending.addLast(slot);
@@ -81,7 +84,7 @@ final class Readback implements AutoCloseable {
                 byte[] pixels = spare != null && spare.length == slot.bytes ? spare : new byte[slot.bytes];
                 mapped.get(pixels);
                 if (!glUnmapBuffer(GL_PIXEL_PACK_BUFFER)) throw new IllegalStateException("POV buffer lost");
-                owner.submit(slot.time, slot.w, slot.h, pixels, slot.blur, () -> {
+                owner.submit(slot.time, slot.w, slot.h, pixels, slot.blur, slot.crosshair, () -> {
                     pool.offer(pixels);
                     if (!finish) copies.release();
                 });

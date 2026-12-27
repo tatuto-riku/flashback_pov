@@ -4,6 +4,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.record.Recorder;
 import dev.tatutoriku.flashbackpov.track.Motion;
+import dev.tatutoriku.flashbackpov.track.Track;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
@@ -16,6 +17,7 @@ import org.joml.Matrix4fc;
  */
 public final class PovCapture {
     private static Capture capture;
+    private static Track.Crosshair crosshair;
     /** True while vanilla HUD and menu draws are redirected into the capture layer. */
     public static boolean capturing;
 
@@ -26,7 +28,15 @@ public final class PovCapture {
 
     private PovCapture() {}
 
+    private static Motion.Outline outline = Motion.Outline.NONE;
+
+    public static void recordOutline(net.minecraft.core.BlockPos pos) {
+        if (view != null) outline = new Motion.Outline(true, pos.asLong());
+    }
+
     static void beginWorld() {
+        outline = Motion.Outline.NONE;
+        crosshair = null;
         view = null;
         mainHand = offHand = null;
     }
@@ -81,7 +91,7 @@ public final class PovCapture {
         var main = mc.getMainRenderTarget();
         if (main.width <= 0 || main.height <= 0) return;
         if (capture == null) capture = new Capture(recorder, main.width, main.height);
-        capture.sampleMotion(mc, view, mainHand, offHand, main.width, main.height);
+        capture.sampleMotion(mc, view, mainHand, offHand, outline, main.width, main.height);
         boolean stableMenu = mc.screen != null && FlashbackPov.settings.screens
                 && (pausedMenu || mc.options.getMenuBackgroundBlurriness() > 0);
         if (capture.prepareUi(stableMenu)) {
@@ -104,6 +114,18 @@ public final class PovCapture {
         } finally {
             capturing = true;
         }
+    }
+
+    public static void crosshair(int x, int y, int w, int h, Runnable draw) {
+        if (!capturing) {
+            draw.run();
+            return;
+        }
+        var window = Minecraft.getInstance().getWindow();
+        float scale = (float)window.getGuiScale();
+        crosshair = Track.Crosshair.at(x, y, w, h, window.getWidth() / scale, window.getHeight() / scale);
+        UiBlit.flush();
+        worldPass(draw);
     }
 
     public static void blurMenu(Runnable blur) {
@@ -129,7 +151,7 @@ public final class PovCapture {
         capturing = false;
         Minecraft mc = Minecraft.getInstance();
         try {
-            capture.sample();
+            capture.sample(crosshair);
         } catch (RuntimeException e) {
             capture.failed = true;
             FlashbackPov.LOG.error("Failed to read the UI layer", e);
