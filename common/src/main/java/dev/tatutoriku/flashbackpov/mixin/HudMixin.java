@@ -3,7 +3,7 @@ package dev.tatutoriku.flashbackpov.mixin;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import dev.tatutoriku.flashbackpov.PovCapture;
 import dev.tatutoriku.flashbackpov.PovRenderer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -20,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class HudMixin {
     // Only the main sprite uses this path. Leave the attack indicator and debug axes alone.
     @WrapOperation(method = "extractCrosshair", at = @At(value = "INVOKE", ordinal = 0,
-            target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V"))
+            target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/blaze3d/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V"))
     private void pov$crosshair(GuiGraphicsExtractor graphics, RenderPipeline pipeline, Identifier sprite,
                                int x, int y, int w, int h, Operation<Void> original) {
         original.call(PovCapture.crosshair(graphics, x, y, w, h), pipeline, sprite, x, y, w, h);

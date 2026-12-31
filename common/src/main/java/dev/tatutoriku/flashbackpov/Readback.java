@@ -2,8 +2,8 @@ package dev.tatutoriku.flashbackpov;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
-import com.mojang.renderpearl.api.commands.GpuFence;
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuFence;
 import dev.tatutoriku.flashbackpov.track.Track;
 
 import java.util.ArrayDeque;
@@ -52,22 +52,26 @@ final class Readback implements AutoCloseable {
     boolean full() { return pending.size() >= 3; }
 
     void issue(double time, RenderTarget source, float blur, Track.Crosshair crosshair) {
+        issue(time, source, blur, crosshair, source.width, source.height);
+    }
+
+    void issue(double time, RenderTarget source, float blur, Track.Crosshair crosshair, int width, int height) {
         var slot = free.isEmpty() ? new Slot() : free.removeFirst();
         var device = RenderSystem.getDevice();
-        int bytes = Math.multiplyExact(Math.multiplyExact(source.width, source.height), 4);
+        int bytes = Math.multiplyExact(Math.multiplyExact(width, height), 4);
         if (slot.buffer == null || slot.bytes != bytes) {
             if (slot.buffer != null) slot.buffer.close();
             slot.buffer = device.createBuffer(() -> "POV readback", READBACK_USAGE, bytes);
             slot.bytes = bytes;
         }
-        slot.w = source.width;
-        slot.h = source.height;
+        slot.w = width;
+        slot.h = height;
         slot.time = time;
         slot.blur = blur;
         slot.crosshair = crosshair;
         try {
             var encoder = device.createCommandEncoder();
-            encoder.copyTextureToBuffer(source.getColorTexture(), slot.buffer, 0L, () -> {}, 0);
+            encoder.copyTextureToBuffer(source.getColorTexture(), slot.buffer, 0L, () -> {}, 0, 0, source.height - height, width, height);
             slot.fence = encoder.createFence();
             pending.addLast(slot);
         } catch (RuntimeException e) {
@@ -81,7 +85,7 @@ final class Readback implements AutoCloseable {
         if (finish && !pending.isEmpty()) RenderSystem.getDevice().createCommandEncoder().submit();
         while (!pending.isEmpty()) {
             var slot = pending.getFirst();
-            if (slot.fence != null && !slot.fence.awaitCompletion(finish ? GpuFence.NO_TIMEOUT : 0L)) {
+            if (slot.fence != null && !slot.fence.awaitCompletion(finish ? Long.MAX_VALUE : 0L)) {
                 if (finish) throw new IllegalStateException("POV readback did not complete");
                 return;
             }

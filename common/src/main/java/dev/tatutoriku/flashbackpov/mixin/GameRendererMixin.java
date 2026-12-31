@@ -57,14 +57,14 @@ abstract class GameRendererMixin {
     }
 
     @WrapMethod(method = "renderLevel")
-    private void pov$world(Operation<Void> original) {
+    private void pov$world(DeltaTracker timer, Operation<Void> original) {
         PovRenderer.resumeWorld();
         var camera = mainCamera();
         var previous = camera.entity();
         var target = PovRenderer.cameraTarget();
         try {
             if (target != null) camera.setEntity(target);
-            original.call();
+            original.call(timer);
         } finally {
             if (target != null) camera.setEntity(previous);
             PovRenderer.endWorld();
@@ -103,5 +103,28 @@ abstract class GameRendererMixin {
             target = "Lnet/minecraft/client/Minecraft;hitResult:Lnet/minecraft/world/phys/HitResult;"))
     private HitResult pov$outline(HitResult editorHit) {
         return PovRenderer.outlineHit(editorHit);
+    }
+
+    @ModifyExpressionValue(method = "renderLevel", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/util/Mth;lerp(FFF)F"))
+    private float pov$portal(float intensity) {
+        return PovCapture.portal(intensity);
+    }
+
+    @Shadow private float spinningEffectSpeed;
+
+    @ModifyExpressionValue(method = "renderLevel", at = @At(value = "FIELD",
+            target = "Lnet/minecraft/client/renderer/GameRenderer;spinningEffectTime:F"))
+    private float pov$phase(float phase, DeltaTracker timer) {
+        PovCapture.phase(phase + timer.getGameTimeDeltaPartialTick(true) * spinningEffectSpeed);
+        var effects = PovRenderer.effects();
+        return effects != null && effects.portal() > 0 ? effects.phase() : phase;
+    }
+
+    @ModifyExpressionValue(method = "renderLevel", at = @At(value = "FIELD",
+            target = "Lnet/minecraft/client/renderer/GameRenderer;spinningEffectSpeed:F"))
+    private float pov$speed(float speed) {
+        var effects = PovRenderer.effects();
+        return effects != null && effects.portal() > 0 ? 0 : speed;
     }
 }

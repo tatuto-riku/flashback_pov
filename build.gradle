@@ -4,14 +4,13 @@ plugins { id 'base' }
 
 version = mod_version
 subprojects { loader ->
-    def wrapper = loader.name == 'fabric' ? loader.projectDir : rootDir
+    def wrapper = loader.projectDir
     def windows = System.getProperty('os.name').startsWith('Windows')
     def launcher = new File(wrapper, windows ? 'gradlew.bat' : 'gradlew')
     def forwarded = ["-Dorg.gradle.jvmargs=${project.property('org.gradle.jvmargs')}".toString()]
     if (gradle.startParameter.offline) forwarded << '--offline'
     if (gradle.startParameter.rerunTasks) forwarded << '--rerun-tasks'
     gradle.startParameter.projectProperties.each { key, value ->
-        if (key in ['flashbackMappedJar', 'flashbackJar']) value = rootProject.file(value).absolutePath
         forwarded << "-P${key}=${value}".toString()
     }
 
@@ -26,8 +25,7 @@ subprojects { loader ->
             if (action != 'clean') mustRunAfter 'clean'
         }
     }
-    def releaseVersion = loader.name == 'neoforge' ? rootProject.neo_mod_version : rootProject.version
-    def artifact = "flashback-pov-${loader.name}-${releaseVersion}.jar"
+    def artifact = "flashback-pov-${loader.name}-${rootProject.version}.jar"
     tasks.register('build', Copy) {
         group = 'build'
         dependsOn 'buildLoader'

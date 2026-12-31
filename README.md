@@ -2,7 +2,7 @@
 <h1 align="center">Flashback POV</h1>
 
 <p align="center">
-  Minecraft 26.3 &nbsp;·&nbsp; Fabric / NeoForge (Beta) &nbsp;·&nbsp; Client-side
+  Minecraft 26.2 &nbsp;·&nbsp; Fabric &nbsp;·&nbsp; Client-side
 </p>
 
 Flashback POV adds a **First Person** track to [Flashback](https://modrinth.com/mod/flashback).
@@ -13,36 +13,15 @@ The replay keeps your camera movement, view bobbing, HUD, menus, and cursor toge
   <img src="./images/overview.png" alt="Flashback's editor showing first-person footage with the recorded hotbar and held item, above a First Person track">
 </p>
 
-<h1>Installation</h1>
+<h1>Requirements</h1>
 
-Choose one build for Minecraft 26.3. Both require Java 25.
+- Minecraft 26.2 and Java 25
+- [Flashback](https://modrinth.com/mod/flashback) **0.43.6**
+- [Fabric Loader](https://fabricmc.net/) 0.20.1 or newer
+- [Fabric API](https://modrinth.com/mod/fabric-api)
+- [Mod Menu](https://modrinth.com/mod/modmenu) (optional)
 
-| Loader | Download | Setup |
-| --- | --- | --- |
-| Fabric | [0.6.10](https://github.com/tatuto-riku/flashback_pov/releases/tag/fabric-26.3-v0.6.10) | [Fabric instructions](#fabric) |
-| NeoForge | [0.6.10-beta.1](https://github.com/tatuto-riku/flashback_pov/releases/tag/neoforge-26.3-v0.6.10-beta.1) | [Tested setup and known issues](#neoforge-beta) |
-
-### Fabric
-
-Install [Fabric Loader 0.18.0 or newer](https://fabricmc.net/). Add the Fabric builds of [Flashback 0.50.0](https://modrinth.com/mod/flashback/version/U1mfuj15), [Fabric API](https://modrinth.com/mod/fabric-api), and Flashback POV to your client's `mods` folder. [Mod Menu](https://modrinth.com/mod/modmenu) is optional.
-
-### NeoForge Beta
-
-**Beta for Minecraft 26.3 and Java 25.** Use a separate instance for testing. The NeoForge build of Flashback POV still needs a compatibility layer to run Flashback.
-
-#### Tested setup
-
-1. Create a Minecraft 26.3 instance with **NeoForge 26.3.0.95**.
-2. Install [Fabricated 0.6.0-beta.5 for NeoForge 26.3](https://www.curseforge.com/minecraft/mc-mods/fabricated-neoforge/files/10529927), [Fabric API 0.170.0+26.3](https://modrinth.com/mod/fabric-api/version/uim1dISX), and [Flashback 0.50.0 for 26.3](https://modrinth.com/mod/flashback/version/U1mfuj15). Use the Fabric JARs for Fabric API and Flashback.
-3. Add **Flashback POV for NeoForge 26.3** to the same `mods` folder. Install only one copy of Flashback POV.
-
-Flashback NeoForge Fixed and Sinytra Connector are not needed for this setup. If your launcher skips dependencies made for Fabric, download the linked files manually.
-
-#### Known issues
-
-- **NeoForge 26.3.0.119** crashed at startup with this version of Fabricated even without Flashback POV. Use **26.3.0.95** for this beta.
-- When we opened a replay immediately after recording, Flashback failed to decode some block updates. Restarting Minecraft before opening the same replay avoided the error in our test. Check the replay before exporting.
-
+Install Flashback POV and its dependencies in your client's `mods` folder.
 You can record your own perspective on a multiplayer server without installing anything on the server.
 
 <h1>How to use</h1>
@@ -106,7 +85,8 @@ Set **POV** to **With Flashback** to capture your perspective whenever Flashback
 | --- | --- | --- |
 | POV | Manual | **Manual** adds the POV button to the pause menu. **With Flashback** also starts POV capture with every recording. **Disabled** hides the button. |
 | UI | 60 fps | HUD and menu updates, from 20 to 120 fps. Higher rates increase GPU load and file size. |
-| UI quality | 1080p | Maximum height of the saved HUD and menus. Choose 540p, 720p, 1080p, or 1440p. |
+| HUD commands | On | Redraw supported HUD and menu elements at playback resolution. |
+| UI quality | 1080p | Maximum height of full UI images. Choose 540p, 720p, 1080p, or 1440p. |
 | POV capture | 60 fps | Camera movement, bobbing, hand animations, and the pointer, from 20 to 240 fps. |
 | Camera & Bob | On | First-person camera motion, FOV, walking bob, and damage tilt. |
 | Menus | On | Inventory, tooltips, and other screens in addition to the HUD. |
@@ -118,6 +98,13 @@ Set **POV** to **With Flashback** to capture your perspective whenever Flashback
 
 For example, recording a 2560 × 1440 game at 1080p UI quality still gives you a 2560 × 1440 video
 with **Match recorded screen** enabled. Lowering UI quality reduces the amount of data captured.
+
+The replay stores draw commands for supported UI elements, including visible text.
+The recorder packs dynamic textures, item icons and 3D previews into small images when
+it can isolate their draw calls. Text and other supported elements stay sharp when scaled.
+When a draw cannot be isolated, the recorder can use an image of the entire UI for that frame.
+If a mod changes the appearance of the replay, turn off **HUD commands** before recording.
+
 Menus, including the pause menu, are recorded as UI only. In the replay they appear over the
 replay's own world, which is blurred by the same amount as the menu blur you had while recording.
 The background therefore follows your edited camera, lighting and shaders.
@@ -146,13 +133,11 @@ When moving an edited replay to another computer, copy both the replay ZIP and i
 <h1>Building</h1>
 
 Use JDK 25 and run `./gradlew build` (Windows: `gradlew.bat build`).
-The Fabric and NeoForge JARs for Minecraft 26.3 are in `build/libs/`. To build just one loader, run `./gradlew :fabric:build` or `./gradlew :neoforge:build`.
-For Fabric 26.4, use the `26.4` branch. For Fabric 1.21.11, use the `1.21.11` branch. For Minecraft 1.21.1 on Fabric or NeoForge, use the `1.21.1` branch.
-
-<h1>Credits</h1>
-
-Thanks to [TDHunterrr](https://github.com/TDHunterrr/flashback_pov/tree/26.3) for the Minecraft 26.3 port and NeoForge groundwork, background Quick Save, and editor mouse fixes.
+The Fabric JAR for Minecraft 26.2 is in `build/libs/`.
+For Fabric 1.21.11, use the `1.21.11` branch. For Minecraft 1.21.1 on Fabric or NeoForge, use the `1.21.1` branch.
 
 <h1>License</h1>
 
 This project is available under the [MIT License](LICENSE).
+
+Thanks to [TDHunterrr](https://github.com/TDHunterrr/flashback_pov/tree/26.3) for the Minecraft 26.3 port and background Quick Save.

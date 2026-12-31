@@ -1,4 +1,4 @@
 rootProject.name = 'flashback-pov'
-include 'fabric', 'neoforge'
-// Keep the two loader builds isolated.
+include 'fabric'
+// Launch Loom with the Fabric wrapper from the root project.
 rootProject.children.each { it.buildFileName = 'launcher.gradle' }

@@ -31,7 +31,7 @@ public final class PovRenderer {
     private PovRenderer() {}
 
     public static AbstractClientPlayer cameraTarget() {
-        // In 26.3 Minecraft.getCameraEntity() already reads the main camera. Only
+        // Minecraft.getCameraEntity() already reads the main camera. Only
         // bind it during rendering so Flashback's seek/tick logic keeps its own camera.
         return renderingWorld && RenderSystem.isOnRenderThread() ? handTarget() : null;
     }
@@ -89,6 +89,16 @@ public final class PovRenderer {
 
     public static void resumeWorld() { renderingWorld = true; }
     public static void endWorld() { renderingWorld = false; }
+
+    public static Motion.Effects effects() {
+        return firstPerson() && playback != null ? playback.effects() : null;
+    }
+
+    public static boolean burning(boolean vanilla) {
+        var effects = effects();
+        if (effects != null) return effects.fire();
+        return firstPerson() && target != null ? !target.isSpectator() && target.isOnFire() : vanilla;
+    }
 
     public static boolean firstPerson() { return renderingWorld && (target != null || view != null); }
 

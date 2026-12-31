@@ -74,4 +74,17 @@ class PovSettingsTest {
         settings.save(file);
         assertTrue(Files.readString(file).contains("other=keep"));
     }
+
+    @Test void imageCaptureChoiceSurvivesRestart() throws IOException {
+        var file = java.nio.file.Files.createTempFile("pov-hud", ".properties");
+        try {
+            var settings = PovSettings.load(file);
+            assertTrue(settings.hudCommands);
+            settings.hudCommands = false;
+            settings.save(file);
+            assertFalse(PovSettings.load(file).hudCommands);
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+        }
+    }
 }

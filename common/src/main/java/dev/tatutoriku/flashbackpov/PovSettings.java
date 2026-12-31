@@ -8,6 +8,7 @@ final class PovSettings implements Cloneable {
     static final int MIN_FPS = 20, MAX_FPS = 120, DEFAULT_FPS = 60;
     enum Start { MANUAL, AUTO, OFF }
     Start start = Start.MANUAL;
+    boolean hudCommands = true;
     boolean screens = true, pausedMenus = true, cursor = true, camera = true, playback = true, interpolateLook, keepPause = true;
     int uiFps = DEFAULT_FPS, motionFps = DEFAULT_FPS;
     enum Quality {
@@ -30,6 +31,7 @@ final class PovSettings implements Cloneable {
         var properties = read(file);
         if (!flag(properties, "record", true)) settings.start = Start.OFF;
         else if (flag(properties, "autoStart", false)) settings.start = Start.AUTO;
+        settings.hudCommands = flag(properties, "hudCommands", true);
         settings.screens = flag(properties, "screens", true);
         settings.pausedMenus = flag(properties, "pausedMenus", true);
         settings.cursor = flag(properties, "cursor", true);
@@ -69,6 +71,7 @@ final class PovSettings implements Cloneable {
         Properties props = Files.exists(file) ? read(file) : new Properties();
         props.setProperty("record", Boolean.toString(start != Start.OFF));
         props.setProperty("autoStart", Boolean.toString(start == Start.AUTO));
+        props.setProperty("hudCommands", Boolean.toString(hudCommands));
         props.setProperty("screens", Boolean.toString(screens));
         props.setProperty("pausedMenus", Boolean.toString(pausedMenus));
         props.setProperty("cursor", Boolean.toString(cursor));

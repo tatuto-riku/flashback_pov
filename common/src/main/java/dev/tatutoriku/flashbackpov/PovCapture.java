@@ -24,7 +24,10 @@ public final class PovCapture {
     private static Capture capture;
     private static Track.Crosshair crosshair;
     /** True while vanilla HUD and menu draws are mirrored into the capture layer. */
-    private static boolean capturing;
+    private static boolean capturing, drawingPatches;
+    private static dev.tatutoriku.flashbackpov.track.HudTrack.Snapshot mixed;
+    public static boolean drawingPatches() { return drawingPatches; }
+
     private static float replayBlur;
     private static boolean recording, hudOnly, hasVignette;
     private static final GuiRenderState vignette = new GuiRenderState();
@@ -39,7 +42,28 @@ public final class PovCapture {
 
     private PovCapture() {}
 
+    private static float portal, phase;
+    private static boolean fire;
+
+    public static float portal(float intensity) {
+        var effects = PovRenderer.effects();
+        if (effects != null) return effects.portal();
+        portal = Math.clamp(intensity, 0f, 1f);
+        return intensity;
+    }
+
+    public static void phase(float value) { phase = value; }
+    public static void fire(boolean value) { fire = value; }
+
+    static Motion.Effects effects(boolean transition) {
+        return new Motion.Effects(fire, portal, portal > 0 ? phase : 0, transition);
+    }
+
     static void beginWorld() {
+        mixed = null;
+        HudCommands.begin(null);
+        portal = phase = 0;
+        fire = false;
         crosshair = null;
         replayBlur = 0;
         recording = hudOnly = hasVignette = false;
@@ -98,7 +122,10 @@ public final class PovCapture {
                 && mc.player != null && (!mc.isPaused() || PovRecording.pausedScreen(mc, recorder))
                 && mc.gui.overlay() == null && !(mc.gui.screen() instanceof LevelLoadingScreen);
         hudOnly = recording && !FlashbackPov.settings.screens;
-        return hudOnly ? separate(hud, graphics) : graphics;
+        var output = hudOnly ? separate(hud, graphics) : graphics;
+        if (recording && FlashbackPov.settings.hudCommands)
+            HudCommands.begin(output);
+        return output;
     }
 
     public static GuiGraphicsExtractor crosshair(GuiGraphicsExtractor graphics, int x, int y, int w, int h) {
@@ -137,16 +164,16 @@ public final class PovCapture {
         if (replayBlur > 0) UiBlit.blurWorld(replayBlur);
         if (hasVignette) drawLayer(gui, vignette);
         if (crosshair != null) drawLayer(gui, reticle);
-        if (recording) beginHud(Minecraft.getInstance());
+        if (recording) beginHud(Minecraft.getInstance(), hudOnly ? hud : ((GuiRendererAccess)gui).pov$state());
         if (hudOnly) {
             drawLayer(gui, hud);
-            finish();
+            finish(gui);
         }
         draw.run();
-        finish();
+        finish(gui);
     }
 
-    private static void beginHud(Minecraft mc) {
+    private static void beginHud(Minecraft mc, GuiRenderState state) {
         var recorder = Flashback.RECORDER;
         if (capture != null && capture.recorder != recorder) close();
         boolean pausedMenu = PovRecording.pausedScreen(mc, recorder);
@@ -160,18 +187,30 @@ public final class PovCapture {
         if (capture == null) capture = new Capture(recorder, main.width, main.height);
         capture.sampleMotion(mc, view, mainHand, offHand, sway, main.width, main.height);
         if (capture.prepareUi()) {
+            var commands = FlashbackPov.settings.hudCommands ? HudCommands.finish(state, crosshair) : null;
+            if (commands != null && capture.canWriteCommands()) {
+                if (commands.atlas() == null) {
+                    if (capture.commands(commands)) return;
+                } else {
+                    // Stay within the selected image budget even for very large previews.
+                    var patches = HudCommands.patches();
+                    double ratio = FlashbackPov.settings.quality.scale(main.width, main.height);
+                    if ((long)patches.width()*patches.height() < ratio*main.width*ratio*main.height)
+                        mixed = commands;
+                }
+            }
             capture.begin(main.width, main.height);
             capturing = true;
         }
     }
 
     public static RenderTarget recordingLayer() {
-        return capturing ? capture.activeLayer() : null;
+        return capturing && (mixed == null || !HudCommands.patches().ready()) ? capture.activeLayer() : null;
     }
 
     public static void blurMenu(Runnable blur) {
         int radius = Minecraft.getInstance().options.getMenuBackgroundBlurriness();
-        if (!capturing || radius < 1) {
+        if (recordingLayer() == null || radius < 1) {
             blur.run();
             return;
         }
@@ -179,14 +218,21 @@ public final class PovCapture {
         capture.beginMenu(radius);
     }
 
-    private static void finish() {
+    private static void finish(GuiRenderer gui) {
         if (!capturing) return;
-        capturing = false;
         try {
-            capture.sample(crosshair);
+            var patches = HudCommands.patches();
+            if (mixed != null && patches.ready()) {
+                drawingPatches = true;
+                drawLayer(gui, patches.extract());
+                capture.samplePatches(mixed, patches);
+            } else capture.sample(crosshair);
         } catch (RuntimeException e) {
             capture.failed = true;
             FlashbackPov.LOG.error("Failed to read the UI layer", e);
+        } finally {
+            drawingPatches = capturing = false;
+            mixed = null;
         }
     }
 

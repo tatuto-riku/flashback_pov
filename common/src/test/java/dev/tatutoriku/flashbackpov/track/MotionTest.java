@@ -14,6 +14,45 @@ import static org.junit.jupiter.api.Assertions.*;
 class MotionTest {
     @TempDir Path root;
 
+    @Test void previousOutlineFormatHasNoRecordedEffects() throws IOException {
+        Path dir = Files.createDirectories(root.resolve(Track.DIRECTORY));
+        try (var out = new DataOutputStream(Files.newOutputStream(dir.resolve("motion_0.bin")))) {
+            out.writeInt(0x504F4D04);
+            out.writeByte(64);
+            out.writeDouble(1);
+            out.writeLong(123);
+            out.writeByte(32);
+            out.writeDouble(2);
+        }
+        var reader = new Motion.Reader(root);
+        assertEquals(Motion.Outline.NONE, reader.at(2, true).outline());
+        assertNull(reader.at(1, true).effects());
+        assertEquals(new Motion.Outline(true, 123), reader.at(1, true).outline());
+    }
+
+    @Test void dimensionChangeIsACutEvenAtSimilarCoordinates() throws IOException {
+        var before = new Motion.Effects(true, .8f, 80);
+        var after = new Motion.Effects(false, .7f, 0, true);
+        Motion.append(root, List.of(new Motion.Frame(2, null, null, null, null, null, null, before),
+                new Motion.Frame(3, null, null, null, null, null, null, after)));
+        var reader = new Motion.Reader(root);
+        assertEquals(after, reader.at(3, true).effects());
+        assertEquals(before, reader.at(2.99, true).effects());
+    }
+
+    @Test void effectsFollowReplayTimeAcrossSeeksAndPortalExit() throws IOException {
+        var fire = new Motion.Effects(true, .5f, 100);
+        var clear = new Motion.Effects(false, 0, 0);
+        Motion.append(root, List.of(new Motion.Frame(1, null, null, null, null, null, null, fire),
+                new Motion.Frame(2, null, null, null, null, null, null, new Motion.Effects(false, .6f, 120)),
+                new Motion.Frame(3, null, null, null, null, null, null, clear)));
+        var reader = new Motion.Reader(root);
+        assertEquals(clear, reader.at(3, true).effects());
+        assertEquals(new Motion.Effects(true, .55f, 110), reader.at(1.5, false).effects());
+        assertEquals(.6f, reader.at(2.9, true).effects().portal());
+        assertFalse(reader.at(2, true).effects().fire());
+    }
+
     @Test void highFrequencyUiAndDirtyRows() throws IOException {
         var writer = new Track.Writer(root);
         byte[] data = new byte[32 * 4 * 4];

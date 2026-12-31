@@ -8,8 +8,6 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 
 // Iris bypasses GameRenderer.renderItemInHand for both shader passes.
-// In MC 26.3 Iris consumes FirstPersonHandsAndItemsRenderState directly and checks
-// item translucency from the ItemStack argument, so only the spectator-mode check needs overriding.
 @Pseudo
 @Mixin(targets = "net.irisshaders.iris.pathways.HandRenderer", remap = false)
 abstract class IrisHandMixin {

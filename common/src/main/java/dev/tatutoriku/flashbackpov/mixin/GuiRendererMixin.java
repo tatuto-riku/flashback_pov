@@ -3,7 +3,7 @@ package dev.tatutoriku.flashbackpov.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import dev.tatutoriku.flashbackpov.PovCapture;
 import net.minecraft.client.gui.render.GuiRenderer;
 import net.minecraft.client.renderer.GameRenderer;
@@ -17,10 +17,10 @@ abstract class GuiRendererMixin {
     // The crosshair inverts the destination colour. Always draw the prepared commands
     // directly over the world, then replay them into the transparent recording layer.
     @WrapOperation(method = "draw", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/gui/render/GuiRenderer;executeDrawRange(Ljava/util/function/Supplier;Lcom/mojang/blaze3d/pipeline/RenderTarget;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;II)V"))
+            target = "Lnet/minecraft/client/gui/render/GuiRenderer;executeDrawRange(Ljava/util/function/Supplier;Lcom/mojang/blaze3d/pipeline/RenderTarget;Lcom/mojang/blaze3d/buffers/GpuBufferSlice;II)V"))
     private void pov$mirror(GuiRenderer gui, Supplier<String> label, RenderTarget main,
                             GpuBufferSlice transforms, int start, int end, Operation<Void> original) {
-        original.call(gui, label, main, transforms, start, end);
+        if (!PovCapture.drawingPatches()) original.call(gui, label, main, transforms, start, end);
         var layer = PovCapture.recordingLayer();
         if (layer != null) original.call(gui, label, layer, transforms, start, end);
     }
