@@ -9,12 +9,16 @@ import dev.tatutoriku.flashbackpov.mixin.RecorderAccess;
 import dev.tatutoriku.flashbackpov.mixin.SaverAccess;
 import dev.tatutoriku.flashbackpov.mixin.TimerAccess;
 import dev.tatutoriku.flashbackpov.track.Track;
+import dev.tatutoriku.flashbackpov.track.HudTrack;
 import dev.tatutoriku.flashbackpov.track.ScreenSizes;
+import dev.tatutoriku.flashbackpov.track.LocalSounds;
 import dev.tatutoriku.flashbackpov.track.Motion;
 import dev.tatutoriku.flashbackpov.track.CursorShape;
 import dev.tatutoriku.flashbackpov.track.RecordingRanges;
 import com.sun.jna.Platform;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -34,7 +38,12 @@ final class Capture {
     private boolean drawingMenu;
     private float blur;
     private ScreenSizes.Size screen;
-    private double time, nextUi = -1, nextMotion = -1;
+    private ResourceKey<Level> dimension;
+    private boolean inCredits;
+    // A pause can restore an earlier partial tick. Never enqueue the same timestamp twice.
+    private double lastUi = -1, lastMotion = -1;
+    private double time, nextUi = -1;
+    private final Motion.Sampler sampler = new Motion.Sampler();
     private boolean inSegment;
     private double previousEnd = -1;
     volatile boolean failed;
@@ -105,6 +114,20 @@ final class Capture {
         }
     }
 
+    private int soundCount;
+
+    void sound(String name, String source, float volume, float pitch) {
+        if (soundCount >= 65536) return;
+        var event = new LocalSounds.Event(now(Minecraft.getInstance()),
+                name, source, volume, pitch);
+        if (!event.valid()) return;
+        soundCount++;
+        recorder.submitCustomTask(ignored -> {
+            try { LocalSounds.append(folder, event); }
+            catch (IOException e) { FlashbackPov.LOG.warn("Could not save local sound", e); }
+        });
+    }
+
     private double now(Minecraft mc) {
         int tick = ((RecorderAccess)recorder).pov$tick();
         var timer = mc.getDeltaTracker();
@@ -130,16 +153,37 @@ final class Capture {
         previousEnd = Math.max(Math.nextUp(time), now(Minecraft.getInstance()));
         mark(previousEnd, false);
         inSegment = false;
-        nextUi = nextMotion = -1;
+        nextUi = -1;
+        sampler.reset();
     }
 
-    boolean needsMotion(Minecraft mc) {
-        return !motionFailed && due(now(mc), nextMotion);
+    private boolean changedDimension(Minecraft mc) {
+        return dimension != null && mc.level != null && dimension != mc.level.dimension();
+    }
+
+    boolean needsMotion() {
+        return !motionFailed;
     }
 
     void sampleMotion(Minecraft mc, Motion.View view, Motion.Hand mainHand, Motion.Hand offHand, Motion.Sway sway,
                       int width, int height) {
+        var effects = PovCapture.effects(changedDimension(mc));
+        boolean transition = effects.dimensionStart();
+        if (inCredits != (effects.credits() != null)) {
+            inCredits = effects.credits() != null;
+            nextUi = -1;
+            sampler.reset();
+        }
+        if (mc.level != null) dimension = mc.level.dimension();
         time = Math.max(previousEnd, now(mc));
+        if (transition) {
+            // Flashback loads the destination at an integer replay tick. Match its first
+            // frame even at low capture rates, without moving an existing sample backwards.
+            double boundary = Math.floor(time);
+            if (boundary > Math.max(lastUi, lastMotion) && boundary >= previousEnd) time = boundary;
+            nextUi = -1;
+            sampler.reset();
+        }
         if (!inSegment) {
             mark(previousEnd < 0 && time <= 2 ? 0 : time, true);
             inSegment = true;
@@ -153,8 +197,8 @@ final class Capture {
                 catch (IOException e) { FlashbackPov.LOG.warn("Cannot save screen dimensions",e); }
             });
         }
-        if (motionFailed || !due(time, nextMotion)) return;
-        nextMotion = deadline(time, nextMotion, 20.0 / FlashbackPov.settings.motionFps);
+        if (motionFailed || time <= lastMotion) return;
+        lastMotion = time;
         Motion.Pointer pointer = null;
         if (FlashbackPov.settings.cursor && FlashbackPov.settings.screens && mc.gui.screen() != null && !mc.mouseHandler.isMouseGrabbed()) {
             var window = mc.getWindow();
@@ -164,7 +208,8 @@ final class Capture {
         }
         var block = mc.gameRenderer.gameRenderState().levelRenderState.blockOutlineRenderState;
         var outline = block == null ? Motion.Outline.NONE : new Motion.Outline(true, block.pos().asLong());
-        samples.add(new Motion.Frame(time, view, pointer, mainHand, offHand, sway, outline));
+        sampler.accept(new Motion.Frame(time, view, pointer, mainHand, offHand, sway, outline, effects),
+                FlashbackPov.settings.motionFps, samples);
     }
 
     void endTick(boolean close) {
@@ -200,7 +245,7 @@ final class Capture {
     }
 
     boolean prepareUi() {
-        if (failed || !due(time, nextUi)) return false;
+        if (failed || time <= lastUi || !due(time, nextUi)) return false;
         try { readback.drain(false); }
         catch (RuntimeException e) {
             failed=true;
@@ -210,8 +255,44 @@ final class Capture {
         return !readback.full();
     }
 
+    private HudTrack.Snapshot lastCommands;
+    private int commandSegment = -1;
+    private volatile boolean commandsFailed;
+
+    private void writeCommands(HudTrack.Snapshot snapshot) {
+        double tick = time;
+        int segment = (int)tick / Track.SEGMENT;
+        if (Objects.equals(snapshot, lastCommands) && (snapshot == null || segment == commandSegment)) return;
+        var previous = segment == commandSegment ? lastCommands : null;
+        commandSegment = segment;
+        lastCommands = snapshot;
+        recorder.submitCustomTask(ignored -> {
+            try { HudTrack.append(folder, tick, snapshot, previous); }
+            catch (IOException | RuntimeException e) {
+                commandsFailed = true;
+                FlashbackPov.LOG.warn("Cannot write HUD commands, switching to images", e);
+            }
+        });
+    }
+
+    boolean canWriteCommands() { return !commandsFailed; }
+
+    void samplePatches(HudTrack.Snapshot snapshot, HudPatches patches) {
+        readback.issue(time, layer, 0, null, patches.width(), patches.height());
+        commands(snapshot);
+    }
+
+    boolean commands(HudTrack.Snapshot snapshot) {
+        if (commandsFailed) return false;
+        writeCommands(snapshot);
+        lastUi = time;
+        nextUi = deadline(time, nextUi, 20.0 / FlashbackPov.settings.uiFps);
+        return true;
+    }
+
     void sample(Track.Crosshair crosshair) {
         mergeMenu();
+        lastUi = time;
         nextUi = deadline(time, nextUi, 20.0 / FlashbackPov.settings.uiFps);
 
         RenderTarget source = layer;
@@ -227,6 +308,7 @@ final class Capture {
             source = reduced;
         }
         readback.issue(time, source, blur, crosshair);
+        writeCommands(null);
     }
 
     void submit(double time, int width, int height, byte[] pixels, float blur, Track.Crosshair crosshair, Runnable recycle) {

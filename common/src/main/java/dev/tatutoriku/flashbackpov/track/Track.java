@@ -8,7 +8,7 @@ import java.util.zip.*;
 /** Tick-addressed segments. Each starts from transparent black, so seeking costs at most two seconds. */
 public final class Track {
     public static final int MAX_PIXELS = 2560 * 1440;
-    static final int SEGMENT = 40;
+    public static final int SEGMENT = 40;
     private static final int V1 = 0x504F5601; // byte offsets
     private static final int V2 = 0x504F5602; // double offsets, cursor flag
     private static final int V3 = 0x504F5603; // flag byte: cursor and backdrop blur
@@ -21,7 +21,7 @@ public final class Track {
             return new Crosshair(x / canvasW, y / canvasH, w / canvasW, h / canvasH);
         }
 
-        private boolean valid() {
+        boolean valid() {
             return x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= 1 && y + height <= 1;
         }
     }

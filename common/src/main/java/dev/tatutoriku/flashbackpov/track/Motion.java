@@ -12,7 +12,8 @@ public final class Motion {
     private static final int LEGACY = 0x504F4D01;
     private static final int HANDS = 0x504F4D02;
     private static final int SWAY = 0x504F4D03;
-    private static final int MAGIC = 0x504F4D04;
+    private static final int OUTLINE = 0x504F4D04;
+    private static final int MAGIC = 0x504F4D05;
     private static final int MAX_SAMPLES = 1024;
     public record View(double x, double y, double z, float yaw, float pitch, float fov,
                        float dx, float dy, float dz, Quaternionf tilt) {
@@ -30,7 +31,8 @@ public final class Motion {
             if (Math.abs(b.x-x) > 8 || Math.abs(b.y-y) > 8 || Math.abs(b.z-z) > 8) return this;
             float turn = (float)Math.IEEEremainder(b.yaw - yaw, 360);
             return new View(x + t*(b.x-x), y + t*(b.y-y), z + t*(b.z-z),
-                    interpolateLook ? yaw + t*turn : yaw, interpolateLook ? pitch + t*(b.pitch-pitch) : pitch,
+                    interpolateLook ? yaw + t*turn : (t > .5f ? b.yaw : yaw),
+                    interpolateLook ? pitch + t*(b.pitch-pitch) : (t > .5f ? b.pitch : pitch),
                     fov + t*(b.fov-fov),
                     dx + t*(b.dx-dx), dy + t*(b.dy-dy), dz + t*(b.dz-dz), tilt.slerp(b.tilt, t, new Quaternionf()));
         }
@@ -102,8 +104,58 @@ public final class Motion {
         public static final Outline NONE = new Outline(false, 0);
     }
 
+    public record Credits(float scroll, int width, int height) {
+        private static Credits blend(Credits a, Credits b, float t) {
+            if (a == null || b == null || a.width != b.width || a.height != b.height) return a;
+            return new Credits(a.scroll + (b.scroll - a.scroll) * t, a.width, a.height);
+        }
+
+        private static Credits read(DataInput in) throws IOException {
+            float scroll = in.readFloat();
+            int width = in.readUnsignedShort(), height = in.readUnsignedShort();
+            if (!(scroll >= 0 && scroll < 1e7f) || width == 0 || height == 0)
+                throw new IOException("Invalid credit scroll");
+            return new Credits(scroll, width, height);
+        }
+    }
+
+    // Sample client-only screen effects on the camera clock, independently of HUD readback.
+    public record Effects(boolean fire, float portal, float phase, boolean dimensionStart, Credits credits) {
+        public Effects(boolean fire, float portal, float phase, boolean dimensionStart) {
+            this(fire, portal, phase, dimensionStart, null);
+        }
+
+        public Effects(boolean fire, float portal, float phase) {
+            this(fire, portal, phase, false);
+        }
+
+        private static Effects blend(Effects a, Effects b, float t) {
+            if (a == null || b == null || Math.abs(b.portal - a.portal) > .25f) return a;
+            float phase = a.portal == 0 ? b.phase : b.portal == 0 ? a.phase
+                    : a.phase + (b.phase - a.phase) * t;
+            return new Effects(a.fire, a.portal + (b.portal - a.portal) * t, phase, false,
+                    Credits.blend(a.credits, b.credits, t));
+        }
+
+        private static Effects read(DataInput in) throws IOException {
+            int flags = in.readUnsignedByte();
+            if (flags == 0) return null;
+            float portal = (flags & 4) != 0 ? in.readFloat() : 0;
+            float phase = (flags & 4) != 0 ? in.readFloat() : 0;
+            if ((flags & ~30) != 1 || !(portal >= 0 && portal <= 1) || !Float.isFinite(phase))
+                throw new IOException("Invalid POV screen effects");
+            return new Effects((flags & 2) != 0, portal, phase, (flags & 8) != 0,
+                    (flags & 16) != 0 ? Credits.read(in) : null);
+        }
+    }
+
     public record Frame(double time, View view, Pointer pointer, Hand mainHand, Hand offHand,
-                        Sway sway, Outline outline) {
+                        Sway sway, Outline outline, Effects effects) {
+        public Frame(double time, View view, Pointer pointer, Hand mainHand, Hand offHand,
+                     Sway sway, Outline outline) {
+            this(time, view, pointer, mainHand, offHand, sway, outline, null);
+        }
+
         public Frame(double time, View view, Pointer pointer, Hand mainHand, Hand offHand, Sway sway) {
             this(time, view, pointer, mainHand, offHand, sway, null);
         }
@@ -117,6 +169,37 @@ public final class Motion {
         }
     }
 
+    /** One pending real render sample. Select the closest side of each absolute FPS deadline. */
+    public static final class Sampler {
+        private Frame previous;
+        private long slot;
+        private int rate;
+
+        public void reset() { previous = null; }
+
+        public void accept(Frame current, int fps, List<Frame> output) {
+            double now = current.time;
+            if (previous != null && now <= previous.time) return;
+            if (previous == null || rate != fps || now - previous.time > 2) {
+                rate = fps;
+                slot = (long)Math.floor(now * fps / 20) + 1;
+                output.add(current);
+            } else {
+                while (slot * 20.0 / fps <= now) {
+                    double tick = slot++ * 20.0 / fps;
+                    if (tick <= previous.time) continue;
+                    Frame f = tick - previous.time <= now - tick ? previous : current;
+                    // A dimension boundary belongs only to the first sample of the new world.
+                    Effects fx = f.effects;
+                    if (fx != null && fx.dimensionStart)
+                        fx = new Effects(fx.fire, fx.portal, fx.phase, false, fx.credits);
+                    output.add(new Frame(tick, f.view, f.pointer, f.mainHand, f.offHand, f.sway, f.outline, fx));
+                }
+            }
+            previous = current;
+        }
+    }
+
     private static Path file(Path root, int segment) {
         return root.resolve(Track.DIRECTORY).resolve("motion_" + segment + ".bin");
     }
@@ -125,6 +208,14 @@ public final class Motion {
     public static void append(Path root, List<Frame> frames) throws IOException {
         if (frames.isEmpty()) return;
         int segment = (int)frames.getFirst().time / Track.SEGMENT;
+        // The first frame of a tick may complete deadlines from the previous segment.
+        int split = 1;
+        while (split < frames.size() && (int)frames.get(split).time / Track.SEGMENT == segment) split++;
+        if (split < frames.size()) {
+            append(root, frames.subList(0, split));
+            append(root, frames.subList(split, frames.size()));
+            return;
+        }
         Path path = file(root, segment);
         Files.createDirectories(path.getParent());
         boolean first = Files.notExists(path);
@@ -152,6 +243,18 @@ public final class Motion {
                     out.writeFloat(f.sway.yaw);
                 }
                 if (f.outline != null && f.outline.visible) out.writeLong(f.outline.position);
+                Effects e = f.effects;
+                out.writeByte(e == null ? 0 : 1 | (e.fire ? 2 : 0) | (e.portal > 0 ? 4 : 0)
+                        | (e.dimensionStart ? 8 : 0) | (e.credits != null ? 16 : 0));
+                if (e != null && e.portal > 0) {
+                    out.writeFloat(e.portal);
+                    out.writeFloat(e.phase);
+                }
+                if (e != null && e.credits != null) {
+                    out.writeFloat(e.credits.scroll);
+                    out.writeShort(e.credits.width);
+                    out.writeShort(e.credits.height);
+                }
             }
         }
     }
@@ -172,7 +275,7 @@ public final class Motion {
                     case LEGACY -> 3;
                     case HANDS -> 15;
                     case SWAY -> 31;
-                    case MAGIC -> 95; // 32 (miss) and 64 (block) are mutually exclusive
+                    case OUTLINE, MAGIC -> 95; // 32 (miss) and 64 (block) are mutually exclusive
                     default -> throw new IOException("Bad POV motion version");
                 };
                 int count = 0;
@@ -197,7 +300,8 @@ public final class Motion {
                     }
                     Outline outline = (flags & 64) != 0 ? new Outline(true, in.readLong())
                             : (flags & 32) != 0 ? Outline.NONE : null;
-                    frames.put(time, new Frame(time, view, pointer, main, off, sway, outline));
+                    frames.put(time, new Frame(time, view, pointer, main, off, sway, outline,
+                            version == MAGIC ? Effects.read(in) : null));
                 }
             }
         }
@@ -209,6 +313,7 @@ public final class Motion {
             Frame current = frame;
             double pitch = 0, yaw = 0;
             while (frame.time - current.time < 12) {
+                if (current.effects != null && current.effects.dimensionStart) break;
                 var entry = frames.lowerEntry(current.time);
                 if (entry == null) break;
                 Frame prev = entry.getValue();
@@ -221,7 +326,7 @@ public final class Motion {
                 current = prev;
             }
             return new Frame(frame.time, frame.view, frame.pointer, frame.mainHand, frame.offHand,
-                    Sway.of((float)pitch, (float)yaw), frame.outline);
+                    Sway.of((float)pitch, (float)yaw), frame.outline, frame.effects);
         }
 
         public Frame at(double time, boolean interpolateLook) throws IOException {
@@ -246,6 +351,7 @@ public final class Motion {
             if (time - a.time > 3) return null;
             if (hi == null || time == a.time || hi.getKey() - a.time > 2) return a;
             Frame b = withSway(hi.getValue());
+            if (b.effects != null && b.effects.dimensionStart) return a;
             float t = (float)((time - a.time) / (b.time - a.time));
             View view = a.view != null && b.view != null ? a.view.blend(b.view, t, interpolateLook) : a.view;
             Pointer p = a.pointer;
@@ -253,7 +359,8 @@ public final class Motion {
                 p = new Pointer(p.position.lerp(b.pointer.position, t), p.shape, p.width, p.height);
             }
             return new Frame(time, view, p, Hand.blend(a.mainHand, b.mainHand, t),
-                    Hand.blend(a.offHand, b.offHand, t), Sway.blend(a.sway, b.sway, t), a.outline);
+                    Hand.blend(a.offHand, b.offHand, t), Sway.blend(a.sway, b.sway, t), a.outline,
+                    Effects.blend(a.effects, b.effects, t));
         }
     }
 }

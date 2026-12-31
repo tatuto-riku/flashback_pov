@@ -53,30 +53,30 @@ final class UiBlit {
 
     // Queue playback in vanilla GUI order, before the editor. Recorded UI rows start at the bottom.
     static void blit(RenderTarget texture, float x, float y, float w, float h, boolean topDown) {
-        quad(texture, x, y, w, h, topDown ? 0 : 1, topDown ? 1 : 0);
+        quad(texture, x, y, w, h, 0, 1, topDown ? 0 : 1, topDown ? 1 : 0);
     }
 
-    static void blitLayer(RenderTarget texture, UiRect r, byte[] pixels, int stride) {
+    static void blitLayer(RenderTarget texture, UiRect r, UiRect.Edges edges) {
         float x = r.x(), y = r.y(), w = r.width(), h = r.height();
         blit(texture, x, y, w, h, false);
-        if ((x <= 0 && y <= 0) || !UiRect.hasBackdrop(pixels, stride)) return;
+        if (edges == null) return;
         if (y > 0) {
-            quad(texture, 0, 0, w, y, 1, 1);
-            quad(texture, 0, y+h, w, y, 0, 0);
+            quad(texture, 0, 0, w, y, 0, 1, edges.top(), edges.top());
+            quad(texture, 0, y+h, w, y, 0, 1, edges.bottom(), edges.bottom());
         }
         if (x > 0) {
-            quad(texture, 0, 0, x, h, 1, 1);
-            quad(texture, x+w, 0, x, h, 1, 1);
+            quad(texture, 0, 0, x, h, edges.left(), edges.left(), 1, 0);
+            quad(texture, x+w, 0, x, h, edges.right(), edges.right(), 1, 0);
         }
     }
 
-    private static void quad(RenderTarget texture, float x, float y, float w, float h, float top, float bottom) {
+    static void quad(RenderTarget texture, float x, float y, float w, float h, float left, float right, float top, float bottom) {
         var setup = TextureSetup.singleTexture(texture.getColorTextureView(),
                 RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
         var pose = new Matrix3x2f().translation(x, y).scale(w, h);
         Minecraft.getInstance().gameRenderer.gameRenderState().guiRenderState.addGuiElement(new BlitRenderState(
                 GuiPipeline.TEXTURED_PREMULTIPLIED_ALPHA, setup, pose,
-                0, 0, 1, 1, 0, 1, top, bottom, -1, null));
+                0, 0, 1, 1, left, right, top, bottom, -1, null));
     }
 
     static void blurWorld(float fraction) {

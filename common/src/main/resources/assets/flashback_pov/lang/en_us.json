@@ -1,4 +1,7 @@
 {
+  "flashback_pov.toast.saving_background": "Saving replay in background...",
+  "flashback_pov.toast.saved": "Replay saved: %s",
+  "flashback_pov.toast.save_failed": "Failed to save replay. Recording folder kept.",
   "flashback_pov.match": "Match recorded screen",
   "flashback_pov.settings": "POV Settings",
   "flashback_pov.title": "Flashback POV Settings",
@@ -26,6 +29,8 @@
   "flashback_pov.keep_pause": "Keep menu open: %s",
   "flashback_pov.keep_pause.tip": "Keep the pause menu open and refresh the controls after recording actions.",
   "flashback_pov.keyframe": "First Person",
+  "flashback_pov.hud_commands": "HUD commands: %s",
+  "flashback_pov.hud_commands.tip": "Redraw supported UI at playback resolution and capture images where needed. Turn off to record the entire HUD and any enabled menus as images.",
   "flashback_pov.interpolate": "Smooth Look: %s",
   "flashback_pov.interpolate.tip": "Blend view angles between samples. Leave off to preserve sharp turns.",
   "flashback_pov.reset": "Reset",
