@@ -10,12 +10,15 @@ import dev.tatutoriku.flashbackpov.mixin.RecorderAccess;
 import dev.tatutoriku.flashbackpov.mixin.SaverAccess;
 import dev.tatutoriku.flashbackpov.mixin.TimerAccess;
 import dev.tatutoriku.flashbackpov.track.Track;
+import dev.tatutoriku.flashbackpov.track.HudTrack;
 import dev.tatutoriku.flashbackpov.track.ScreenSizes;
 import dev.tatutoriku.flashbackpov.track.Motion;
 import dev.tatutoriku.flashbackpov.track.CursorShape;
 import dev.tatutoriku.flashbackpov.track.RecordingRanges;
 import com.sun.jna.Platform;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -38,6 +41,9 @@ final class Capture {
     private boolean drawingMenu, saveUi;
     private float blur;
     private ScreenSizes.Size screen;
+    private ResourceKey<Level> dimension;
+    // A pause can restore an earlier partial tick. Never enqueue the same timestamp twice.
+    private double lastUi = -1, lastMotion = -1;
     private double time, nextUi = -1, nextMotion = -1;
     private boolean inSegment;
     private double previousEnd = -1;
@@ -160,13 +166,26 @@ final class Capture {
         nextUi = nextMotion = -1;
     }
 
+    private boolean changedDimension(Minecraft mc) {
+        return dimension != null && mc.level != null && dimension != mc.level.dimension();
+    }
+
     boolean needsMotion(Minecraft mc) {
-        return !motionFailed && now(mc)>=nextMotion;
+        return !motionFailed && (changedDimension(mc) || now(mc)>=nextMotion);
     }
 
     void sampleMotion(Minecraft mc, Motion.View view, Motion.Hand mainHand, Motion.Hand offHand, Motion.Outline outline,
                       int width, int height) {
+        boolean transition = changedDimension(mc);
+        if (mc.level != null) dimension = mc.level.dimension();
         time = Math.max(previousEnd, now(mc));
+        if (transition) {
+            // Flashback loads the destination at an integer replay tick. Match its first
+            // frame even at low capture rates, without moving an existing sample backwards.
+            double boundary = Math.floor(time);
+            if (boundary > Math.max(lastUi, lastMotion) && boundary >= previousEnd) time = boundary;
+            nextUi = nextMotion = -1;
+        }
         if (!inSegment) {
             mark(previousEnd < 0 && time <= 2 ? 0 : time, true);
             inSegment = true;
@@ -180,7 +199,8 @@ final class Capture {
                 catch (IOException e) { FlashbackPov.LOG.warn("Cannot save screen dimensions",e); }
             });
         }
-        if (motionFailed || time < nextMotion) return;
+        if (motionFailed || time <= lastMotion || time < nextMotion) return;
+        lastMotion = time;
         nextMotion = deadline(time, nextMotion, 20.0 / FlashbackPov.settings.motionFps);
         Motion.Pointer pointer = null;
         if (FlashbackPov.settings.cursor && FlashbackPov.settings.screens && mc.screen != null && !mc.mouseHandler.isMouseGrabbed()) {
@@ -189,7 +209,7 @@ final class Capture {
                     window.getScreenWidth(), window.getScreenHeight());
             if (pos != null) pointer = new Motion.Pointer(pos, shapeId(mc), window.getScreenWidth(), window.getScreenHeight());
         }
-        samples.add(new Motion.Frame(time, view, pointer, mainHand, offHand, null, outline));
+        samples.add(new Motion.Frame(time, view, pointer, mainHand, offHand, null, outline, PovCapture.effects(transition)));
     }
 
     void endTick(boolean close) {
@@ -227,7 +247,7 @@ final class Capture {
     }
 
     private boolean needsUi() {
-        if (time < nextUi) return false;
+        if (time <= lastUi || time < nextUi) return false;
         try { readback.drain(false); }
         catch (RuntimeException e) {
             failed=true;
@@ -237,9 +257,52 @@ final class Capture {
         return !readback.full();
     }
 
+    private HudTrack.Snapshot lastCommands;
+    private int commandSegment = -1;
+    private volatile boolean commandsFailed;
+
+    private void writeCommands(HudTrack.Snapshot snapshot) {
+        double tick = time;
+        int segment = (int)tick / Track.SEGMENT;
+        if (java.util.Objects.equals(snapshot, lastCommands) && (snapshot == null || segment == commandSegment)) return;
+        var previous = segment == commandSegment ? lastCommands : null;
+        commandSegment = segment;
+        lastCommands = snapshot;
+        recorder.submitCustomTask(ignored -> {
+            try { HudTrack.append(folder, tick, snapshot, previous); }
+            catch (IOException | RuntimeException e) {
+                commandsFailed = true;
+                FlashbackPov.LOG.warn("Cannot write HUD commands, switching to images", e);
+            }
+        });
+    }
+
+    void samplePatches(HudTrack.Snapshot snapshot, HudPatches patches) {
+        int oldRead = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
+        try {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(layer));
+            glReadBuffer(GL_COLOR_ATTACHMENT0);
+            readback.issue(time, patches.width(), patches.height(), 0, null, layer.height - patches.height());
+            commands(snapshot);
+        } finally {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, oldRead);
+        }
+    }
+
+    boolean useCommands() { return saveUi && !commandsFailed && FlashbackPov.settings.hudCommands; }
+
+    boolean commands(HudTrack.Snapshot snapshot) {
+        if (commandsFailed) return false;
+        writeCommands(snapshot);
+        lastUi = time;
+        nextUi = deadline(time, nextUi, 20.0 / FlashbackPov.settings.uiFps);
+        return true;
+    }
+
     void sample(Track.Crosshair crosshair) {
         if (!saveUi) return;
         mergeMenu();
+        lastUi = time;
         nextUi = deadline(time, nextUi, 20.0 / FlashbackPov.settings.uiFps);
 
         RenderTarget source = layer;
@@ -259,6 +322,7 @@ final class Capture {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(source));
             glReadBuffer(GL_COLOR_ATTACHMENT0);
             readback.issue(time, w, h, blur, crosshair);
+            writeCommands(null);
         } finally {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, oldRead);
         }

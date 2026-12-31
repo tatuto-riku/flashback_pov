@@ -37,7 +37,8 @@ final class PovSettingsScreen extends Screen {
             var modes = PovSettings.Start.values();
             draft.start = modes[(draft.start.ordinal() + 1) % modes.length];
             b.setMessage(startLabel());
-        }).bounds(left, top + 37, 304, 20).tooltip(Tooltip.create(text("mode.tip"))).build());
+        }).bounds(left, top + 37, 150, 20).tooltip(Tooltip.create(text("mode.tip"))).build());
+        toggle("hud_commands", 1, 37, () -> draft.hudCommands, value -> draft.hudCommands = value);
         toggle("keep_pause", 1, 132, () -> draft.keepPause, value -> draft.keepPause = value);
 
         var fps = new AbstractSliderButton(left, top + 61, 150, 20, text("fps", draft.uiFps),

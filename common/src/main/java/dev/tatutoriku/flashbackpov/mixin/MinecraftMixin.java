@@ -12,6 +12,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Minecraft.class)
 abstract class MinecraftMixin {
+    // A replay player is a remote entity, but its inventory portrait has no name tag.
+    @Inject(method = "renderNames", at = @At("HEAD"), cancellable = true)
+    private static void pov$portrait(CallbackInfoReturnable<Boolean> cir) {
+        if (dev.tatutoriku.flashbackpov.HudCommands.drawingPortrait()) cir.setReturnValue(false);
+    }
+
     @Inject(method = "tick", at = @At("HEAD"))
     private void pov$clock(CallbackInfo ci) {
         WorldClock.update();

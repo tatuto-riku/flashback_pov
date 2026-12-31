@@ -5,6 +5,7 @@ import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.record.Recorder;
 import dev.tatutoriku.flashbackpov.track.Motion;
 import dev.tatutoriku.flashbackpov.track.Track;
+import dev.tatutoriku.flashbackpov.track.HudTrack;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
@@ -34,7 +35,28 @@ public final class PovCapture {
         if (view != null) outline = new Motion.Outline(true, pos.asLong());
     }
 
+    private static float portal, phase;
+    private static boolean fire;
+
+    public static float portal(float intensity) {
+        var effects = PovRenderer.effects();
+        if (effects != null) return effects.portal();
+        portal = Math.clamp(intensity, 0f, 1f);
+        return intensity;
+    }
+
+    public static void phase(float value) { phase = value; }
+    public static void fire(boolean value) { fire = value; }
+
+    static Motion.Effects effects(boolean transition) {
+        return new Motion.Effects(fire, portal, portal > 0 ? phase : 0, transition);
+    }
+
     static void beginWorld() {
+        pending = null;
+        HudCommands.begin(null);
+        portal = phase = 0;
+        fire = false;
         outline = Motion.Outline.NONE;
         crosshair = null;
         view = null;
@@ -79,7 +101,13 @@ public final class PovCapture {
     }
 
     /** Before vanilla draws the HUD. Paused and unpaused menus take the same path. */
-    static void beginHud(Minecraft mc) {
+    private static HudTrack.Snapshot pending;
+    public static void prepareCommands() {
+        if (capturing && capture.useCommands())
+            pending = HudCommands.finish(UiBlit.renderer().pov$state(), crosshair);
+    }
+
+    static void beginHud(Minecraft mc, net.minecraft.client.gui.GuiGraphics graphics) {
         var recorder = Flashback.RECORDER;
         if (capture != null && capture.recorder != recorder) close();
         boolean pausedMenu = PovRecording.pausedScreen(mc, recorder);
@@ -97,6 +125,7 @@ public final class PovCapture {
         if (capture.prepareUi(stableMenu)) {
             capture.begin(main.width, main.height);
             capturing = true;
+            if (capture.useCommands()) HudCommands.begin(graphics);
         }
     }
 
@@ -109,7 +138,7 @@ public final class PovCapture {
         if (!capturing) { draw.run(); return; }
         capturing = false;
         try {
-            draw.run();
+            HudCommands.world(draw);
             UiBlit.flush();
         } finally {
             capturing = true;
@@ -124,6 +153,7 @@ public final class PovCapture {
         var window = Minecraft.getInstance().getWindow();
         float scale = (float)window.getGuiScale();
         crosshair = Track.Crosshair.at(x, y, w, h, window.getWidth() / scale, window.getHeight() / scale);
+        HudCommands.flush(UiBlit.renderer().pov$state());
         UiBlit.flush();
         worldPass(draw);
     }
@@ -141,6 +171,7 @@ public final class PovCapture {
 
     public static void afterHud() {
         if (capturing && !FlashbackPov.settings.screens) {
+            prepareCommands();
             UiBlit.flush();
             finish();
         }
@@ -150,14 +181,32 @@ public final class PovCapture {
         if (!capturing) return;
         capturing = false;
         Minecraft mc = Minecraft.getInstance();
+        var snapshot = pending;
+        pending = null;
+        boolean shown = false;
         try {
-            capture.sample(crosshair);
+            if (snapshot != null && snapshot.atlas() == null && capture.commands(snapshot)) return;
+            var patches = HudCommands.patches();
+            var main = mc.getMainRenderTarget();
+            double ratio = FlashbackPov.settings.quality.scale(main.width, main.height);
+            if (snapshot != null && snapshot.atlas() != null && patches.ready()
+                    && (long)patches.width()*patches.height() < ratio*main.width*ratio*main.height) {
+                UiBlit.composite(capture.activeLayer(), mc.getMainRenderTarget());
+                shown = true;
+                capture.begin(mc.getMainRenderTarget().width, mc.getMainRenderTarget().height);
+                var state = UiBlit.renderer().pov$state();
+                patches.extract().forEachElement(state::submitGuiElement,
+                        net.minecraft.client.gui.render.state.GuiRenderState.TraverseRange.ALL);
+                capturing = true;
+                try { UiBlit.flush(); } finally { capturing = false; }
+                capture.samplePatches(snapshot, patches);
+            } else capture.sample(crosshair);
         } catch (RuntimeException e) {
             capture.failed = true;
             FlashbackPov.LOG.error("Failed to read the UI layer", e);
         } finally {
             // With blur, the live HUD was already composited before the menu opened.
-            UiBlit.composite(capture.activeLayer(), mc.getMainRenderTarget());
+            if (!shown) UiBlit.composite(capture.activeLayer(), mc.getMainRenderTarget());
         }
     }
 

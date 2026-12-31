@@ -95,9 +95,38 @@ abstract class GameRendererMixin {
     }
 
     @Inject(method = "render", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/render/GuiRenderer;render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V"))
+    private void pov$commands(CallbackInfo ci) {
+        PovCapture.prepareCommands();
+    }
+
+    @Inject(method = "render", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/gui/render/GuiRenderer;render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V",
             shift = At.Shift.AFTER))
     private void pov$finish(CallbackInfo ci) {
         PovCapture.finish();
+    }
+
+    @ModifyExpressionValue(method = "renderLevel", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/util/Mth;lerp(FFF)F"))
+    private float pov$portal(float intensity) {
+        return PovCapture.portal(intensity);
+    }
+
+    @Shadow private float spinningEffectSpeed;
+
+    @ModifyExpressionValue(method = "renderLevel", at = @At(value = "FIELD",
+            target = "Lnet/minecraft/client/renderer/GameRenderer;spinningEffectTime:F"))
+    private float pov$phase(float phase, DeltaTracker timer) {
+        PovCapture.phase(phase + timer.getGameTimeDeltaPartialTick(true) * spinningEffectSpeed);
+        var effects = PovRenderer.effects();
+        return effects != null && effects.portal() > 0 ? effects.phase() : phase;
+    }
+
+    @ModifyExpressionValue(method = "renderLevel", at = @At(value = "FIELD",
+            target = "Lnet/minecraft/client/renderer/GameRenderer;spinningEffectSpeed:F"))
+    private float pov$speed(float speed) {
+        var effects = PovRenderer.effects();
+        return effects != null && effects.portal() > 0 ? 0 : speed;
     }
 }

@@ -85,7 +85,8 @@ Set **POV** to **With Flashback** to capture your perspective whenever Flashback
 | --- | --- | --- |
 | POV | Manual | **Manual** adds the POV button to the pause menu. **With Flashback** also starts POV capture with every recording. **Disabled** hides the button. |
 | UI | 60 fps | HUD and menu updates, from 20 to 120 fps. Higher rates increase GPU load and file size. |
-| UI quality | 1080p | Maximum height of the saved HUD and menus. Choose 540p, 720p, 1080p, or 1440p. |
+| HUD commands | On | Redraw supported HUD and menu elements at playback resolution. |
+| UI quality | 1080p | Maximum height of full UI images. Choose 540p, 720p, 1080p, or 1440p. |
 | POV capture | 60 fps | Camera movement, bobbing, hand animations, and the pointer, from 20 to 240 fps. |
 | Camera & Bob | On | First-person camera motion, FOV, walking bob, and damage tilt. |
 | Menus | On | Inventory, tooltips, and other screens in addition to the HUD. |
@@ -97,6 +98,13 @@ Set **POV** to **With Flashback** to capture your perspective whenever Flashback
 
 For example, recording a 2560 × 1440 game at 1080p UI quality still gives you a 2560 × 1440 video
 with **Match recorded screen** enabled. Lowering UI quality reduces the amount of data captured.
+
+The replay stores draw commands for supported UI elements, including visible text.
+The recorder packs dynamic textures, item icons and 3D previews into small images when
+it can isolate their draw calls. Text and other supported elements stay sharp when scaled.
+When a draw cannot be isolated, the recorder can use an image of the entire UI for that frame.
+If a mod changes the appearance of the replay, turn off **HUD commands** before recording.
+
 Menus, including the pause menu, are recorded as UI only. In the replay they appear over the
 replay's own world, which is blurred by the same amount as the menu blur you had while recording.
 The background therefore follows your edited camera, lighting and shaders.

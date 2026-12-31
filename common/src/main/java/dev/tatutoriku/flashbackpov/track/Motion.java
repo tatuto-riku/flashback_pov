@@ -12,7 +12,8 @@ public final class Motion {
     private static final int LEGACY = 0x504F4D01;
     private static final int HANDS = 0x504F4D02;
     private static final int SWAY = 0x504F4D03;
-    private static final int MAGIC = 0x504F4D04;
+    private static final int OUTLINE = 0x504F4D04;
+    private static final int MAGIC = 0x504F4D05;
     private static final int MAX_SAMPLES = 1024;
     public record View(double x, double y, double z, float yaw, float pitch, float fov,
                        float dx, float dy, float dz, Quaternionf tilt) {
@@ -102,8 +103,37 @@ public final class Motion {
         public static final Outline NONE = new Outline(false, 0);
     }
 
+    // Sample client-only screen effects on the camera clock, independently of HUD readback.
+    public record Effects(boolean fire, float portal, float phase, boolean dimensionStart) {
+        public Effects(boolean fire, float portal, float phase) {
+            this(fire, portal, phase, false);
+        }
+
+        private static Effects blend(Effects a, Effects b, float t) {
+            if (a == null || b == null || Math.abs(b.portal - a.portal) > .25f) return a;
+            float phase = a.portal == 0 ? b.phase : b.portal == 0 ? a.phase
+                    : a.phase + (b.phase - a.phase) * t;
+            return new Effects(a.fire, a.portal + (b.portal - a.portal) * t, phase);
+        }
+
+        private static Effects read(DataInput in) throws IOException {
+            int flags = in.readUnsignedByte();
+            if (flags == 0) return null;
+            float portal = (flags & 4) != 0 ? in.readFloat() : 0;
+            float phase = (flags & 4) != 0 ? in.readFloat() : 0;
+            if ((flags & ~14) != 1 || !(portal >= 0 && portal <= 1) || !Float.isFinite(phase))
+                throw new IOException("Invalid POV screen effects");
+            return new Effects((flags & 2) != 0, portal, phase, (flags & 8) != 0);
+        }
+    }
+
     public record Frame(double time, View view, Pointer pointer, Hand mainHand, Hand offHand,
-                        Sway sway, Outline outline) {
+                        Sway sway, Outline outline, Effects effects) {
+        public Frame(double time, View view, Pointer pointer, Hand mainHand, Hand offHand,
+                     Sway sway, Outline outline) {
+            this(time, view, pointer, mainHand, offHand, sway, outline, null);
+        }
+
         public Frame(double time, View view, Pointer pointer, Hand mainHand, Hand offHand, Sway sway) {
             this(time, view, pointer, mainHand, offHand, sway, null);
         }
@@ -152,6 +182,13 @@ public final class Motion {
                     out.writeFloat(f.sway.yaw);
                 }
                 if (f.outline != null && f.outline.visible) out.writeLong(f.outline.position);
+                Effects e = f.effects;
+                out.writeByte(e == null ? 0 : 1 | (e.fire ? 2 : 0) | (e.portal > 0 ? 4 : 0)
+                        | (e.dimensionStart ? 8 : 0));
+                if (e != null && e.portal > 0) {
+                    out.writeFloat(e.portal);
+                    out.writeFloat(e.phase);
+                }
             }
         }
     }
@@ -172,7 +209,7 @@ public final class Motion {
                     case LEGACY -> 3;
                     case HANDS -> 15;
                     case SWAY -> 31;
-                    case MAGIC -> 95; // 32 (miss) and 64 (block) are mutually exclusive
+                    case OUTLINE, MAGIC -> 95; // 32 (miss) and 64 (block) are mutually exclusive
                     default -> throw new IOException("Bad POV motion version");
                 };
                 int count = 0;
@@ -197,7 +234,8 @@ public final class Motion {
                     }
                     Outline outline = (flags & 64) != 0 ? new Outline(true, in.readLong())
                             : (flags & 32) != 0 ? Outline.NONE : null;
-                    frames.put(time, new Frame(time, view, pointer, main, off, sway, outline));
+                    frames.put(time, new Frame(time, view, pointer, main, off, sway, outline,
+                            version == MAGIC ? Effects.read(in) : null));
                 }
             }
         }
@@ -224,6 +262,7 @@ public final class Motion {
             if (time - a.time > 3) return null;
             if (hi == null || time == a.time || hi.getKey() - a.time > 2) return a;
             Frame b = hi.getValue();
+            if (b.effects != null && b.effects.dimensionStart) return a;
             float t = (float)((time - a.time) / (b.time - a.time));
             View view = a.view != null && b.view != null ? a.view.blend(b.view, t, interpolateLook) : a.view;
             Pointer p = a.pointer;
@@ -231,7 +270,8 @@ public final class Motion {
                 p = new Pointer(p.position.lerp(b.pointer.position, t), p.shape, p.width, p.height);
             }
             return new Frame(time, view, p, Hand.blend(a.mainHand, b.mainHand, t),
-                    Hand.blend(a.offHand, b.offHand, t), Sway.blend(a.sway, b.sway, t), a.outline);
+                    Hand.blend(a.offHand, b.offHand, t), Sway.blend(a.sway, b.sway, t), a.outline,
+                    Effects.blend(a.effects, b.effects, t));
         }
     }
 }

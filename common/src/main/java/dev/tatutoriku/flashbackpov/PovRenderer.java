@@ -78,6 +78,16 @@ public final class PovRenderer {
 
     public static void endWorld() { renderingWorld = false; }
 
+    public static Motion.Effects effects() {
+        return firstPerson() && playback != null ? playback.effects() : null;
+    }
+
+    public static boolean burning(boolean vanilla) {
+        var effects = effects();
+        if (effects != null) return effects.fire();
+        return firstPerson() && target != null ? !target.isSpectator() && target.isOnFire() : vanilla;
+    }
+
     public static boolean firstPerson() { return renderingWorld && (target != null || view != null); }
 
     // Override render-time picks only. Keep the editor hit result intact.
@@ -140,7 +150,7 @@ public final class PovRenderer {
         if (server != null && replayLayer && FlashbackPov.settings.playback && playback != null && playback.server == server) {
             return playback.draw(mc, graphics);
         }
-        PovCapture.beginHud(mc);
+        PovCapture.beginHud(mc, graphics);
         return false;
     }
 

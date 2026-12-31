@@ -31,7 +31,7 @@ final class UiBlit {
             .withDepthWrite(false).withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withVertexFormat(DefaultVertexFormat.EMPTY, VertexFormat.Mode.TRIANGLES).build();
 
-    private static GameRendererAccess renderer() {
+    static GameRendererAccess renderer() {
         return (GameRendererAccess) Minecraft.getInstance().gameRenderer;
     }
 
@@ -72,12 +72,17 @@ final class UiBlit {
     }
 
     private static void quad(RenderTarget texture, float x, float y, float w, float h, float top, float bottom) {
+        quad(texture, x, y, w, h, 0, 1, top, bottom);
+    }
+
+    static void quad(RenderTarget texture, float x, float y, float w, float h,
+                     float left, float right, float top, float bottom) {
         var setup = TextureSetup.singleTexture(texture.getColorTextureView(),
                 RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
         var pose = new Matrix3x2f().translation(x, y).scale(w, h);
         renderer().pov$state().submitGuiElement(new BlitRenderState(
                 RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA, setup, pose,
-                0, 0, 1, 1, 0, 1, top, bottom, -1, null));
+                0, 0, 1, 1, left, right, top, bottom, -1, null));
     }
 
     static void blurWorld(float fraction) {

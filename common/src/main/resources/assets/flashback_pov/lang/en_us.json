@@ -15,6 +15,8 @@
   "flashback_pov.fps.tip": "Target frame rate for the HUD and menus. Higher rates increase GPU load and file size.",
   "flashback_pov.paused_menus": "Paused menus: %s",
   "flashback_pov.paused_menus.tip": "Keep recording menus while the world is paused. This adds time to the replay. Pausing Flashback recording still stops capture.",
+  "flashback_pov.hud_commands": "HUD commands: %s",
+  "flashback_pov.hud_commands.tip": "Redraw supported UI at playback resolution and capture images where needed. Turn off to record the entire HUD and any enabled menus as images.",
   "flashback_pov.screens": "Menus: %s",
   "flashback_pov.screens.tip": "Capture inventory, tooltips and other screens in addition to the HUD.",
   "flashback_pov.camera": "Camera & Bob: %s",

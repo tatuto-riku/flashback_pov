@@ -31,6 +31,10 @@ final class Readback implements AutoCloseable {
     boolean full() { return pending.size() >= 3; }
 
     void issue(double time, int width, int height, float blur, Track.Crosshair crosshair) {
+        issue(time, width, height, blur, crosshair, 0);
+    }
+
+    void issue(double time, int width, int height, float blur, Track.Crosshair crosshair, int y) {
         var slot = free.isEmpty() ? new Slot() : free.removeFirst();
         int old = glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);
         int alignment = glGetInteger(GL_PACK_ALIGNMENT);
@@ -51,7 +55,7 @@ final class Readback implements AutoCloseable {
             slot.time = time;
             slot.blur = blur;
             slot.crosshair = crosshair;
-            glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, 0L);
+            glReadPixels(0, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, 0L);
             slot.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
             pending.addLast(slot);
         } finally {
