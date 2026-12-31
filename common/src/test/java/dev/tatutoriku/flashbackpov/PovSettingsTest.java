@@ -9,6 +9,19 @@ import static org.junit.jupiter.api.Assertions.*;
 class PovSettingsTest {
     @TempDir Path dir;
 
+    @Test void commandsAndSmoothingAreIndependent() throws IOException {
+        var file = dir.resolve("commands.properties");
+        var settings = PovSettings.load(file);
+        assertTrue(settings.hudCommands);
+        assertFalse(settings.interpolateLook);
+        settings.hudCommands = false;
+        settings.interpolateLook = true;
+        settings.save(file);
+        var saved = PovSettings.load(file);
+        assertFalse(saved.hudCommands);
+        assertTrue(saved.interpolateLook);
+    }
+
     @Test void pausedMenusAreIndependentOfKeepingThePauseScreenOpen() throws IOException {
         var file = dir.resolve("pause.properties");
         Files.writeString(file, "screens=true\nkeepPause=false\n");

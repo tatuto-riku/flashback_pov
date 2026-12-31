@@ -14,6 +14,74 @@ import static org.junit.jupiter.api.Assertions.*;
 class MotionTest {
     @TempDir Path root;
 
+    @Test void creditsFollowRecordedScrollThroughSeeksAndReversal() throws IOException {
+        Motion.append(root, List.of(credits(39.75, 100)));
+        Motion.append(root, List.of(credits(40.25, 110), credits(40.75, 100),
+                new Motion.Frame(41, null, null, null, null, null, null, new Motion.Effects(false, 0, 0))));
+        var reader = new Motion.Reader(root);
+        assertEquals(105, reader.at(40.5, false).effects().credits().scroll());
+        assertNull(reader.at(41, true).effects().credits());
+        assertEquals(new Motion.Credits(105, 640, 360), reader.at(40, true).effects().credits());
+        assertEquals(100, reader.at(39.75, false).effects().credits().scroll());
+    }
+
+    private static Motion.Frame credits(double tick, float scroll) {
+        return new Motion.Frame(tick, null, null, null, null, null, null,
+                new Motion.Effects(false, 0, 0, false, new Motion.Credits(scroll, 640, 360)));
+    }
+
+    @Test void irregularCaptureDoesNotRepeatAnglesAtSixtyFps() throws IOException {
+        var samples = new java.util.ArrayList<Motion.Frame>();
+        for (double tick : new double[] {0, .5, .66, 1.16, 1.32, 1.82, 2}) {
+            var view = Motion.View.capture(0, 0, 0, (float)tick * 10, 0, 70, new Matrix4f());
+            samples.add(new Motion.Frame(tick, view, null));
+        }
+        Motion.append(root, samples);
+        var reader = new Motion.Reader(root);
+        for (int i = 0; i <= 6; i++) {
+            assertEquals(i * 10.0 / 3, reader.at(i / 3.0, true).view().yaw(), .0001);
+        }
+    }
+
+    @Test void previousOutlineFormatHasNoRecordedEffects() throws IOException {
+        Path dir = Files.createDirectories(root.resolve(Track.DIRECTORY));
+        try (var out = new DataOutputStream(Files.newOutputStream(dir.resolve("motion_0.bin")))) {
+            out.writeInt(0x504F4D04);
+            out.writeByte(64);
+            out.writeDouble(1);
+            out.writeLong(123);
+            out.writeByte(32);
+            out.writeDouble(2);
+        }
+        var reader = new Motion.Reader(root);
+        assertEquals(Motion.Outline.NONE, reader.at(2, true).outline());
+        assertNull(reader.at(1, true).effects());
+        assertEquals(new Motion.Outline(true, 123), reader.at(1, true).outline());
+    }
+
+    @Test void dimensionChangeIsACutEvenAtSimilarCoordinates() throws IOException {
+        var before = new Motion.Effects(true, .8f, 80);
+        var after = new Motion.Effects(false, .7f, 0, true);
+        Motion.append(root, List.of(new Motion.Frame(2, null, null, null, null, null, null, before),
+                new Motion.Frame(3, null, null, null, null, null, null, after)));
+        var reader = new Motion.Reader(root);
+        assertEquals(after, reader.at(3, true).effects());
+        assertEquals(before, reader.at(2.99, true).effects());
+    }
+
+    @Test void effectsFollowReplayTimeAcrossSeeksAndPortalExit() throws IOException {
+        var fire = new Motion.Effects(true, .5f, 100);
+        var clear = new Motion.Effects(false, 0, 0);
+        Motion.append(root, List.of(new Motion.Frame(1, null, null, null, null, null, null, fire),
+                new Motion.Frame(2, null, null, null, null, null, null, new Motion.Effects(false, .6f, 120)),
+                new Motion.Frame(3, null, null, null, null, null, null, clear)));
+        var reader = new Motion.Reader(root);
+        assertEquals(clear, reader.at(3, true).effects());
+        assertEquals(new Motion.Effects(true, .55f, 110), reader.at(1.5, false).effects());
+        assertEquals(.6f, reader.at(2.9, true).effects().portal());
+        assertFalse(reader.at(2, true).effects().fire());
+    }
+
     @Test void highFrequencyUiAndDirtyRows() throws IOException {
         var writer = new Track.Writer(root);
         byte[] data = new byte[32 * 4 * 4];

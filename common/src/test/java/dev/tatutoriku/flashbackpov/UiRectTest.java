@@ -35,4 +35,35 @@ class UiRectTest {
         assertEquals(new UiRect(160,0,960,720), UiRect.fit(800,600,1280,720));
         assertEquals(new UiRect(0,0,640,360), UiRect.fit(1920,1080,640,360));
     }
+
+    @Test void roundedGuiKeepsOriginalPixelScale() {
+        var area = UiRect.fit(3840, 2054, 1920, 1080);
+        var commands = area.commands(3840, 2054, 480, 257);
+        assertEquals(area.y(), commands.y());
+        assertEquals(4f, commands.height() / 257, .0001f);
+        assertEquals(4f, commands.width() / 480, .0001f);
+    }
+
+    @Test void onlyFullCanvasDrawsExpand() {
+        var overlay = new dev.tatutoriku.flashbackpov.track.HudTrack.Command(
+                dev.tatutoriku.flashbackpov.track.HudTrack.Kind.ATLAS, "test|overlay",
+                0, 0, 240, 128, -1, 2, 2, 0, 0, null);
+        assertTrue(UiRect.fullScreen(overlay, 480, 256));
+        assertFalse(UiRect.fullScreen(overlay, 480, 257));
+    }
+
+    @Test void translucentTextureExtendsWithoutSmearingOpaqueEdgeWidgets() {
+        byte[] frame = new byte[100 * 100 * 4];
+        assertNull(UiRect.edges(frame, 100));
+        for (int i = 0; i < 10000; i++) {
+            frame[i * 4] = 65;
+            frame[i * 4 + 3] = (byte)(100 + i % 11);
+        }
+        for (int i = 20; i < 80; i++) frame[i * 4 + 3] = (byte)255;
+        var edges = UiRect.edges(frame, 100);
+        assertNotNull(edges);
+        assertTrue(edges.bottom() > .01f);
+        assertTrue(edges.top() > .79f);
+        assertTrue(edges.left() < .21f && edges.right() > .79f);
+    }
 }

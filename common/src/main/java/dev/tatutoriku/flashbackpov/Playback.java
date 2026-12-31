@@ -6,11 +6,16 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.moulberry.flashback.playback.ReplayServer;
 import dev.tatutoriku.flashbackpov.mixin.ServerAccess;
 import dev.tatutoriku.flashbackpov.track.Track;
+import dev.tatutoriku.flashbackpov.track.ScreenSizes;
+import dev.tatutoriku.flashbackpov.track.LocalSounds;
+import dev.tatutoriku.flashbackpov.track.HudTrack;
 import dev.tatutoriku.flashbackpov.track.Motion;
 import dev.tatutoriku.flashbackpov.track.CursorShape;
 import dev.tatutoriku.flashbackpov.track.RecordingRanges;
 import com.sun.jna.Platform;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.WinScreen;
+import dev.tatutoriku.flashbackpov.mixin.WinScreenAccess;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 import java.io.IOException;
@@ -22,6 +27,10 @@ import java.util.UUID;
 final class Playback {
     final ReplayServer server;
     private Track.Reader reader;
+    private HudTrack.Reader commands;
+    private ScreenSizes screens;
+    private LocalSounds sounds;
+    private final HudCommands hud = new HudCommands();
     private Path root;
     private Motion.Reader motion;
     private final java.util.List<PovExtension.Source> clips = new java.util.ArrayList<>();
@@ -35,6 +44,7 @@ final class Playback {
     private long uploaded = -1;
     private long opacityRevision = -1;
     private boolean opaque;
+    private UiRect.Edges edges;
     private int width, height;
     private ByteBuffer transfer;
     private LegacyCrosshair legacyCrosshair;
@@ -68,10 +78,21 @@ final class Playback {
         root = path;
         ranges = intervals;
         reader = new Track.Reader(root);
+        commands = new HudTrack.Reader(root);
+        screens = null;
+        sounds = null;
+        try { screens = ScreenSizes.load(root); }
+        catch (IOException e) { FlashbackPov.LOG.warn("Invalid recorded screen dimensions", e); }
+        try { sounds = LocalSounds.load(root); }
+        catch (IOException e) { FlashbackPov.LOG.warn("Invalid local sound track", e); }
         motion = new Motion.Reader(root);
         uploaded = opacityRevision = cursorId = -1;
         width = height = 0;
         failed = motionFailed = false;
+    }
+
+    boolean matchesSound(String name) {
+        return active && sounds != null && sounds.matches(name, time);
     }
 
     boolean inGap() { return !clips.isEmpty() && time < 0; }
@@ -95,7 +116,12 @@ final class Playback {
         frame = null;
         double end = ranges.endAt(time);
         active = end >= 0;
-        if (!active) return null;
+        if (!active) {
+            if (sounds != null) sounds.reset();
+            return null;
+        }
+        if (sounds != null) sounds.advance(time, com.moulberry.flashback.Flashback.EXPORT_JOB != null,
+                server.replayPaused, ClientSounds::play);
         if (!motionFailed) {
             try { frame = motion.at(time, FlashbackPov.settings.interpolateLook, end); }
             catch (IOException | RuntimeException e) {
@@ -104,6 +130,10 @@ final class Playback {
             }
         }
         return FlashbackPov.settings.camera && frame != null ? frame.view() : null;
+    }
+
+    Motion.Effects effects() {
+        return active && frame != null ? frame.effects() : null;
     }
 
     Motion.Outline outline() {
@@ -119,21 +149,93 @@ final class Playback {
         return main ? frame.mainHand() : frame.offHand();
     }
 
+    private WinScreen creditsScreen;
+
+    // This screen is never installed in Minecraft. It receives no input, ticks,
+    // music or respawn callback. Every draw, including a seek, is time-addressed.
+    private void drawCredits(Minecraft mc, GuiGraphicsExtractor graphics, Motion.Credits credits) {
+        if (creditsScreen == null || creditsScreen.width != credits.width() || creditsScreen.height != credits.height()) {
+            creditsScreen = new WinScreen(true, () -> {});
+            creditsScreen.init(credits.width(), credits.height());
+            ((WinScreenAccess)creditsScreen).pov$speed(0);
+        }
+        ((WinScreenAccess)creditsScreen).pov$scroll(credits.scroll());
+        var window = mc.getWindow();
+        var rect = UiRect.fit(credits.width(), credits.height(), (float)window.getWidth() / window.getGuiScale(),
+                (float)window.getHeight() / window.getGuiScale());
+        if (rect.x() >= .5f || rect.y() >= .5f) {
+            graphics.fill(0, 0, window.getGuiScaledWidth(), window.getGuiScaledHeight(), 0xff000000);
+        }
+        var pose = graphics.pose();
+        pose.pushMatrix();
+        try {
+            pose.translate(rect.x(), rect.y());
+            pose.scale(rect.width() / credits.width(), rect.height() / credits.height());
+            graphics.nextStratum();
+            creditsScreen.extractBackground(graphics);
+            graphics.nextStratum();
+            creditsScreen.extractRenderState(graphics);
+        } finally {
+            pose.popMatrix();
+        }
+        if (FlashbackPov.settings.cursor && frame.pointer() != null) drawPointer(graphics, frame.pointer(), rect);
+    }
+
     boolean draw(Minecraft mc, GuiGraphicsExtractor graphics) {
         if (!active || failed || reader==null || mc.gui.hud.isHidden()) return false;
         try {
+            var fx = effects();
+            if (fx != null && fx.credits() != null) {
+                drawCredits(mc, graphics, fx.credits());
+                return true;
+            }
+            if (commands != null) {
+                try {
+                    var snapshot = commands.at(time);
+                    if (snapshot != null) {
+                        var atlas = snapshot.atlas();
+                        // Missing or incomplete atlas data must never replace the rest of the HUD.
+                        com.mojang.blaze3d.pipeline.RenderTarget patches = null;
+                        if (atlas != null && reader.seek(time) && reader.hasData()
+                                && reader.width() % atlas.width() == 0
+                                && (long)reader.width()*atlas.height() == (long)reader.height()*atlas.width()) {
+                            if (uploaded != reader.revision()) upload();
+                            patches = texture;
+                        }
+                        var win = mc.getWindow();
+                        var size = screens == null ? null : screens.at(time);
+                        var area = UiRect.fit(size == null ? snapshot.width() : size.width(),
+                                size == null ? snapshot.height() : size.height(),
+                                (float)win.getWidth() / win.getGuiScale(), (float)win.getHeight() / win.getGuiScale());
+                        if (snapshot.crosshair() != null) drawCrosshair(graphics, area, snapshot.crosshair());
+                        hud.draw(snapshot, graphics, size == null ? area : area.commands(
+                                size.width(), size.height(), snapshot.width(), snapshot.height()), patches);
+                        if (FlashbackPov.settings.cursor && frame != null && frame.pointer() != null) {
+                            graphics.nextStratum();
+                            drawPointer(graphics, frame.pointer(), area);
+                        }
+                        return true;
+                    }
+                } catch (IOException | RuntimeException ex) {
+                    commands = null;
+                    FlashbackPov.LOG.warn("Ignoring invalid HUD commands", ex);
+                }
+            }
             if (!reader.seek(time) || !reader.hasData()) return false;
             if (uploaded != reader.revision()) upload();
             var window = mc.getWindow();
-            UiRect rect = UiRect.fit(width, height, (float)window.getWidth() / window.getGuiScale(),
+            var recorded = screens == null ? null : screens.at(time);
+            UiRect rect = UiRect.fit(recorded == null ? width : recorded.width(),
+                    recorded == null ? height : recorded.height(), (float)window.getWidth() / window.getGuiScale(),
                     (float)window.getHeight() / window.getGuiScale());
             // Menus record only the UI. The replay's own world shows through, blurred as it was live.
             if (reader.blur() > 0) PovCapture.scheduleBlur(reader.blur());
             // 0.6.5 to 0.6.7 stored paused menus as whole game images. Do not expose a
             // moving replay in the margins of such a frozen, fitted screen.
-            if (rect.x() >= 0.5f || rect.y() >= 0.5f) {
+            if (rect.x() > 0 || rect.y() > 0) {
                 if (opacityRevision != reader.revision()) {
                     opaque = UiRect.opaque(reader.pixels());
+                    edges = opaque ? null : UiRect.edges(reader.pixels(), width);
                     opacityRevision = reader.revision();
                 }
                 if (opaque) {
@@ -143,7 +245,7 @@ final class Playback {
             var crosshair = reader.crosshair();
             if (legacyCrosshair != null) crosshair = legacyCrosshair.bounds(width, height);
             if (crosshair != null) drawCrosshair(graphics, rect, crosshair);
-            UiBlit.blitLayer(texture, rect, reader.pixels(), width);
+            UiBlit.blitLayer(texture, rect, edges);
             if (FlashbackPov.settings.cursor) {
                 var pointer = frame == null ? null : frame.pointer();
                 var legacy = reader.cursor(time);
@@ -250,6 +352,7 @@ final class Playback {
     }
 
     void close() {
+        creditsScreen = null;
         if (cursorTexture != null) cursorTexture.destroyBuffers();
         if (texture != null) texture.destroyBuffers();
         texture = cursorTexture = null;

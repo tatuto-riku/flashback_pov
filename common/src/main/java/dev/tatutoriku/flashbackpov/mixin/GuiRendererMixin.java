@@ -20,7 +20,7 @@ abstract class GuiRendererMixin {
             target = "Lnet/minecraft/client/gui/render/GuiRenderer;executeDrawRange(Ljava/util/function/Supplier;Lcom/mojang/blaze3d/pipeline/RenderTarget;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;II)V"))
     private void pov$mirror(GuiRenderer gui, Supplier<String> label, RenderTarget main,
                             GpuBufferSlice transforms, int start, int end, Operation<Void> original) {
-        original.call(gui, label, main, transforms, start, end);
+        if (!PovCapture.drawingPatches()) original.call(gui, label, main, transforms, start, end);
         var layer = PovCapture.recordingLayer();
         if (layer != null) original.call(gui, label, layer, transforms, start, end);
     }

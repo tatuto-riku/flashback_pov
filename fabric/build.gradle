@@ -26,6 +26,10 @@ configurations {
     flashbackDevBundle
 }
 
+def configuredFlashbackJar = providers.gradleProperty('flashbackJar')
+        .orElse(providers.environmentVariable('FLASHBACK_JAR'))
+        .orNull
+
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
@@ -36,21 +40,28 @@ dependencies {
     }
 
     // Flashback is required at runtime but remains a separate user-installed mod.
-    implementation "maven.modrinth:4das1Fjq:${project.flashback_version_id}"
-    flashbackDevBundle "maven.modrinth:4das1Fjq:${project.flashback_version_id}"
-
+    if (configuredFlashbackJar) {
+        def localFlashback = files(configuredFlashbackJar)
+        implementation localFlashback
+        flashbackDevBundle localFlashback
+    } else {
+        implementation "maven.modrinth:4das1Fjq:${project.flashback_version_id}"
+        flashbackDevBundle "maven.modrinth:4das1Fjq:${project.flashback_version_id}"
+    }
 }
 
-// Flashback bundles mixinconstraints, mixinsquared and lattice as nested jars (JiJ).
-// Make the nested libraries available on the development classpath only.
+// Flashback bundles commons-math3, mixinconstraints, mixinsquared and lattice as nested jars (JiJ).
+// Loom does not expose nested jars of a dependency in the dev runtime, so extract them
+// while the build script is evaluated. Loom resolves mod dependencies during
+// configuration, so a task-based extraction would leave them out whenever the output
+// folder is empty (first run, after `clean`) and runClient would crash with
+// "ClassNotFoundException: ConstraintsMixinPlugin".
 def flashbackNestedDir = file("${rootDir}/.gradle/flashback-dev-runtime")
-def nestedJarPatterns = ['META-INF/jars/lattice-*.jar',
-                         'META-INF/jars/mixinconstraints-*.jar',
-                         'META-INF/jars/mixinsquared-fabric-*.jar']
+def nestedJarPatterns = ['META-INF/jars/*.jar']
 def flashbackBundle = configurations.flashbackDevBundle.singleFile
 def nestedStamp = new File(flashbackNestedDir, '.source')
 if (!nestedStamp.isFile() || nestedStamp.text != flashbackBundle.absolutePath
-        || (flashbackNestedDir.listFiles()?.count { it.name.endsWith('.jar') } ?: 0) < nestedJarPatterns.size()) {
+        || (flashbackNestedDir.listFiles()?.count { it.name.endsWith('.jar') } ?: 0) == 0) {
     delete flashbackNestedDir
     copy {
         from zipTree(flashbackBundle)

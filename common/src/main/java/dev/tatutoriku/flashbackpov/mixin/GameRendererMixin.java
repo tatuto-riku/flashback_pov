@@ -103,4 +103,18 @@ abstract class GameRendererMixin {
     private HitResult pov$outline(HitResult editorHit) {
         return PovRenderer.outlineHit(editorHit);
     }
+
+    @ModifyExpressionValue(method = "renderLevel", at = @At(value = "FIELD",
+            target = "Lnet/minecraft/client/renderer/state/level/PlayerRenderState;portalEffectIntensity:F"))
+    private float pov$portal(float intensity) {
+        return PovCapture.portal(intensity);
+    }
+
+    @ModifyExpressionValue(method = "renderLevel", at = @At(value = "FIELD",
+            target = "Lnet/minecraft/client/renderer/state/level/PlayerRenderState;spinningEffectAngle:F"))
+    private float pov$phase(float phase) {
+        PovCapture.phase(phase);
+        var effects = PovRenderer.effects();
+        return effects != null && effects.portal() > 0 ? effects.phase() : phase;
+    }
 }

@@ -44,6 +44,10 @@ public final class PovRenderer {
         return level != null && player.level() == level && level.getEntity(player.getId()) == player ? player : null;
     }
 
+    static boolean matchesSound(String name) {
+        return replayLayer && playback != null && playback.matchesSound(name);
+    }
+
     public static void beginWorld() {
         outlineHit = null;
         outlineResolved = false;
@@ -88,6 +92,16 @@ public final class PovRenderer {
 
     public static void resumeWorld() { renderingWorld = true; }
     public static void endWorld() { renderingWorld = false; }
+
+    public static Motion.Effects effects() {
+        return firstPerson() && playback != null ? playback.effects() : null;
+    }
+
+    public static boolean burning(boolean vanilla) {
+        var effects = effects();
+        if (effects != null) return effects.fire();
+        return firstPerson() && target != null ? !target.isSpectator() && target.isOnFire() : vanilla;
+    }
 
     public static boolean firstPerson() { return renderingWorld && (target != null || view != null); }
 
@@ -171,6 +185,7 @@ public final class PovRenderer {
 
     public static void close() {
         PovCapture.close();
+        PovExport.flush();
         closePlayback();
         target = null;
         view = null;
