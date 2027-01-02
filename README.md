@@ -67,16 +67,17 @@ The replay ZIP contains the recorded UI even if you hide it during export.
 ### 2. Mark the first-person shot
 
 Open the replay and choose **Add Element → First Person** to add a track to the timeline.
-Place **two keyframes** on that track, one where the shot starts and one where it ends.
-The first key switches to your recorded view. The second returns to the editor camera.
+Press **+** where you want the shot to start, then press **+** again where you want it to stop.
+A green start key holds the recorded view until a red stop key returns control to the editor camera.
 
 <p align="center">
   <img src="./images/timeline.png" alt="The Add Element menu with First Person highlighted" width="320">
   <br><sub>First Person is listed with Flashback's own timeline elements.</sub>
 </p>
 
-A single key has no effect. If a camera track overrides your shot, move **First Person** above it.
-For two separate shots with a free-camera gap, use two First Person tracks with a pair of keys on each.
+Right-click any keyframe and toggle **Stop First Person** to switch it between start and stop manually.
+You can place multiple start/stop pairs on a single track, or use one start key to hold until the end.
+If a camera track overrides your shot, move **First Person** above it.
 
 ### 3. Export the video
 

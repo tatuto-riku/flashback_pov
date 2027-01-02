@@ -2,7 +2,6 @@ package dev.tatutoriku.flashbackpov;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.moulberry.flashback.Flashback;
-import com.moulberry.flashback.state.EditorStateManager;
 import dev.tatutoriku.flashbackpov.track.Motion;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -58,7 +57,7 @@ public final class PovRenderer {
         if (playback != null && playback.server != server) closePlayback();
         if (server == null || !FlashbackPov.settings.playback || mc.level == null) return;
         double time = PovTimeline.replayTime(server);
-        var id = PovTimeline.select(EditorStateManager.getCurrent(), time);
+        var id = PovTimeline.select(PovTimeline.activeState(), time);
         if (id == null) return;
         boolean self = PovKeyframe.SELF.equals(id);
         for (var player : mc.level.players()) {
@@ -144,7 +143,7 @@ public final class PovRenderer {
     public static double fov(double value) {
         PovCapture.recordFov(value);
         if (view == null) return value;
-        var editor = EditorStateManager.getCurrent();
+        var editor = PovTimeline.activeState();
         return editor != null && editor.replayVisuals.overrideFov ? value : view.fov();
     }
 

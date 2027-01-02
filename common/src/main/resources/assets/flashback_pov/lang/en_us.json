@@ -41,5 +41,9 @@
   "flashback_pov.quality.tip": "Maximum UI height. Keeps aspect ratio without upscaling.",
   "flashback_pov.motion_fps.tip": "Samples camera, bobbing and pointer movement.",
   "flashback_pov.match_tip": "Use the original game resolution at the first active POV in the export range.",
-  "flashback_pov.match_missing": "This replay has no recorded screen size. Set the resolution manually."
+  "flashback_pov.match_missing": "This replay has no recorded screen size. Set the resolution manually.",
+  "flashback_pov.stop_first_person": "Stop First Person",
+  "flashback_pov.stop_first_person.tip": "End first-person playback at this keyframe and return control to camera tracks.",
+  "flashback_pov.keyframe.start_tip": "First Person: Start\nRight-click to switch to Stop.",
+  "flashback_pov.keyframe.stop_tip": "First Person: Stop\nReturns to camera tracks. Right-click to switch to Start."
 }

@@ -41,5 +41,9 @@
   "flashback_pov.quality.tip": "録画時の UI の高さの上限です。元の比率を維持し、拡大はしません。",
   "flashback_pov.motion_fps.tip": "視点・画面揺れ・カーソルを記録する頻度です。",
   "flashback_pov.match_tip": "録画時の画面サイズを使います。サイズが変わった場合は、書き出し範囲の最初の一人称区間を基準にします。",
-  "flashback_pov.match_missing": "録画時の画面サイズが保存されていません。解像度を手動で指定してください。"
+  "flashback_pov.match_missing": "録画時の画面サイズが保存されていません。解像度を手動で指定してください。",
+  "flashback_pov.stop_first_person": "一人称を終了",
+  "flashback_pov.stop_first_person.tip": "このキーフレームで一人称表示を終了し、カメラトラックへ戻します。",
+  "flashback_pov.keyframe.start_tip": "一人称: 開始\n右クリックで終了キーに切り替えられます。",
+  "flashback_pov.keyframe.stop_tip": "一人称: 終了\nカメラトラックへ戻ります。右クリックで開始キーに切り替えられます。"
 }

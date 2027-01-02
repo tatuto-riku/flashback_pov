@@ -21,6 +21,6 @@ abstract class KeyframeAdapterMixin {
     private void pov$deserialize(JsonElement element, Type type, JsonDeserializationContext context, CallbackInfoReturnable<Keyframe> cir) {
         JsonObject obj = element.getAsJsonObject();
         if (obj.has("type") && PovKeyframe.ID.equals(obj.get("type").getAsString()))
-            cir.setReturnValue(new PovKeyframe(UUID.fromString(obj.get("target").getAsString())));
+            cir.setReturnValue(PovKeyframe.fromJson(obj));
     }
 }

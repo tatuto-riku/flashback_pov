@@ -17,6 +17,44 @@ public final class PovTimeline {
                 : server.getPartialReplayTick();
     }
 
+    /** The editor state governing the frame being rendered, preserving per-job snapshots during exports. */
+    static EditorState activeState() {
+        var job = com.moulberry.flashback.Flashback.EXPORT_JOB;
+        if (com.moulberry.flashback.Flashback.isExporting() && job != null && job.getSettings().editorState() != null) {
+            return job.getSettings().editorState();
+        }
+        return com.moulberry.flashback.state.EditorStateManager.getCurrent();
+    }
+
+    /** Upgrades pre-stop 0.7.0 tracks (2+ keys, none with an explicit stop flag) so their final marker stops playback. */
+    public static void migrateLegacyEndMarkers(EditorState state) {
+        if (state == null) return;
+        long stamp = state.acquireWrite();
+        try {
+            for (var scene : state.getScenes(stamp)) {
+                migrateLegacyEndMarkers(scene.keyframeTracks);
+            }
+        } finally {
+            state.release(stamp);
+        }
+    }
+
+    static void migrateLegacyEndMarkers(List<KeyframeTrack> tracks) {
+        for (var track : tracks) {
+            if (track.keyframeType != PovKeyframe.TYPE || track.keyframesByTick.size() < 2) continue;
+            boolean allLegacy = true;
+            for (var key : track.keyframesByTick.values()) {
+                if (!(key instanceof PovKeyframe pov) || pov.hasExplicitStop()) {
+                    allLegacy = false;
+                    break;
+                }
+            }
+            if (allLegacy && track.keyframesByTick.lastEntry().getValue() instanceof PovKeyframe last) {
+                last.stop(true);
+            }
+        }
+    }
+
     public static int firstActive(EditorState state, int start, int end) {
         if (state==null || !FlashbackPov.settings.playback) return -1;
         long stamp=state.acquireRead();
@@ -26,12 +64,16 @@ public final class PovTimeline {
 
     static int firstActive(List<KeyframeTrack> tracks, int start, int end) {
         int from=Math.max(0,start), to=end<0?Integer.MAX_VALUE:end;
-        // Track priority can only change at a start, end or the tick after an inclusive camera end.
+        // Track priority can change at any POV keyframe or at a camera track's start/end boundaries.
         var boundaries=new java.util.TreeSet<Integer>();
         boundaries.add(from);
         for (var track:tracks) {
             var keys=track.keyframesByTick;
             if (!track.enabled || keys.isEmpty()) continue;
+            if (track.keyframeType == PovKeyframe.TYPE) {
+                boundaries.addAll(keys.keySet());
+                continue;
+            }
             boundaries.add(keys.firstKey());
             boundaries.add(keys.lastKey());
             if (keys.lastKey()<Integer.MAX_VALUE) boundaries.add(keys.lastKey()+1);
@@ -62,8 +104,9 @@ public final class PovTimeline {
             var keys = track.keyframesByTick;
             if (!track.enabled || keys.isEmpty() || tick < keys.firstKey()) continue;
             if (track.keyframeType == PovKeyframe.TYPE) {
-                // Consecutive markers form [start,end), as with a timelapse track.
-                if (tick < keys.lastKey()) return ((PovKeyframe)keys.floorEntry(tick).getValue()).target();
+                if (keys.floorEntry(tick).getValue() instanceof PovKeyframe pov && !pov.stopped()) {
+                    return pov.target();
+                }
                 continue;
             }
             var change = track.keyframeType.keyframeChangeType();
