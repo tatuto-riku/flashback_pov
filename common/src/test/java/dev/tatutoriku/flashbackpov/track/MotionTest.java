@@ -227,4 +227,18 @@ class MotionTest {
         }
         assertThrows(IOException.class, () -> new Motion.Reader(root).at(0, false));
     }
+
+    @Test void guestResamplingOnlyBridgesBriefRepeatsDuringTurns() throws IOException {
+        var samples=new java.util.ArrayList<Motion.Frame>();
+        int i=0;
+        for (int yaw:new int[]{170,178,178,-174,-174,-174,-160}) {
+            samples.add(new Motion.Frame(i++*.65,Motion.View.capture(0,70,0,yaw,0,70,new Matrix4f()),null));
+        }
+        Motion.append(root,samples);
+        var reader=new Motion.Reader(root);
+        assertEquals(182,reader.guestAt(1.3,6).view().yaw(),.01);
+        assertEquals(178,reader.at(1.3,false).view().yaw(),.01);
+        assertEquals(178,reader.guestAt(1.3,1.8).view().yaw(),.01);
+        assertEquals(-174,reader.guestAt(3.25,6).view().yaw(),.01);
+    }
 }

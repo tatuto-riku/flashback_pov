@@ -2,12 +2,14 @@
 <h1 align="center">Flashback POV</h1>
 
 <p align="center">
-  Minecraft 1.21.1, 1.21.11, 26.3 and 26.4 &nbsp;·&nbsp; Fabric / NeoForge &nbsp;·&nbsp; Client-side
+  Minecraft 1.21.1, 1.21.11, 26.2, 26.3, 26.4 and 26.4.1 &nbsp;·&nbsp; Fabric / NeoForge &nbsp;·&nbsp; Client-side
 </p>
 
 Flashback POV adds a **First Person** track to [Flashback](https://modrinth.com/mod/flashback).
 Cut from a free camera to the moment you opened your inventory, then cut back to a wide shot.
 The replay keeps your camera movement, view bobbing, HUD, menus, and cursor together.
+
+On Fabric 1.21.1, the optional [Flashback POV Multi](https://github.com/tatuto-riku/flashback_pov_multi) beta lets you switch between players in the same replay. On both 1.21.1 loaders, enable **Match play aspect** in POV settings to preview the framing you saw while playing. Export resolution stays independent.
 
 <p align="center">
   <img src="./images/overview.png" alt="Flashback's editor showing first-person footage with the recorded hotbar and held item, above a First Person track">
@@ -24,7 +26,7 @@ Choose a build for your Minecraft version and loader. Each Minecraft version lin
 | [26.3](https://github.com/tatuto-riku/flashback_pov/tree/26.3#readme) | [0.7.0](https://github.com/tatuto-riku/flashback_pov/releases/tag/fabric-26.3-v0.7.0) | [0.7.0-beta.1](https://github.com/tatuto-riku/flashback_pov/releases/tag/neoforge-26.3-v0.7.0-beta.1) | 0.50.0 | 25 |
 | [26.2](https://github.com/tatuto-riku/flashback_pov/tree/26.2#readme) | [0.7.0](https://github.com/tatuto-riku/flashback_pov/releases/tag/fabric-26.2-v0.7.0) | &mdash; | 0.43.6 | 25 |
 | [1.21.11](https://github.com/tatuto-riku/flashback_pov/tree/1.21.11#readme) | [0.7.0](https://github.com/tatuto-riku/flashback_pov/releases/tag/fabric-1.21.11-v0.7.0) | &mdash; | 0.39.10 | 21 |
-| [1.21.1](https://github.com/tatuto-riku/flashback_pov/tree/1.21.1#readme) | [0.7.0](https://github.com/tatuto-riku/flashback_pov/releases/tag/v0.7.0) | [0.7.0](https://github.com/tatuto-riku/flashback_pov/releases/tag/neoforge-1.21.1-v0.7.0) | 0.39.10 | 21 |
+| [1.21.1](https://github.com/tatuto-riku/flashback_pov/tree/1.21.1#readme) | [0.7.1](https://github.com/tatuto-riku/flashback_pov/releases/tag/v0.7.1) | [0.7.1](https://github.com/tatuto-riku/flashback_pov/releases/tag/neoforge-1.21.1-v0.7.1) | 0.39.10 | 21 |
 
 > [!WARNING]
 > **NeoForge 26.3 Beta** was tested with NeoForge **26.3.0.95** and Fabricated **0.6.0-beta.5**. This combination of mods crashed on NeoForge 26.3.0.119. Read the [setup instructions and known issues](https://github.com/tatuto-riku/flashback_pov/tree/26.3#neoforge-beta) before installing.

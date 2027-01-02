@@ -244,6 +244,55 @@ public final class Motion {
             return at(time, interpolateLook, Double.POSITIVE_INFINITY);
         }
 
+        // A tick-driven camera sampled at 30 fps often repeats a direction once between two
+        // turns. Resample that short plateau only when the player was already turning.
+        public Frame guestAt(double time,double rangeEnd) throws IOException {
+            var result=at(time,true,rangeEnd);
+            if (result==null || result.view==null) return result;
+            var low=frames.floorEntry(time);
+            if (low==null) return result;
+            Frame left=low.getValue();
+            var next=frames.higherEntry(low.getKey());
+            if (next==null || left.view==null || next.getValue().view==null) return result;
+            Frame right=next.getValue();
+            Frame middle;
+            if (sameLook(left,right)) {
+                middle=right;
+                var after=frames.higherEntry(right.time);
+                if (after==null) return result;
+                right=after.getValue();
+            } else {
+                middle=left;
+                var prior=frames.lowerEntry(left.time);
+                if (prior==null || !sameLook(prior.getValue(),left)) return result;
+                left=prior.getValue();
+            }
+            var before=frames.lowerEntry(left.time);
+            if (before==null || before.getValue().view==null || right.view==null || right.time>=rangeEnd
+                    || right.time-left.time>1.6 || left.time-before.getKey()>1.6
+                    || cut(before.getValue(),left) || cut(left,middle) || cut(middle,right)) return result;
+            var v=left.view;
+            var prev=before.getValue().view;
+            var end=right.view;
+            double yaw=Math.IEEEremainder(end.yaw-v.yaw,360), pitch=end.pitch-v.pitch;
+            double dot=yaw*Math.IEEEremainder(v.yaw-prev.yaw,360)+pitch*(v.pitch-prev.pitch);
+            if (dot<=0 || yaw*yaw+pitch*pitch>900) return result;
+            double f=(time-left.time)/(right.time-left.time);
+            var r=result.view;
+            var smoothed=new View(r.x,r.y,r.z,(float)(v.yaw+f*yaw),(float)(v.pitch+f*pitch),
+                    r.fov,r.dx,r.dy,r.dz,r.tilt);
+            return new Frame(result.time,smoothed,result.pointer,result.mainHand,result.offHand,
+                    result.sway,result.outline,result.effects);
+        }
+
+        private static boolean sameLook(Frame a,Frame b) {
+            return a.view!=null && b.view!=null && a.view.yaw==b.view.yaw && a.view.pitch==b.view.pitch;
+        }
+        private static boolean cut(Frame a,Frame b) {
+            return b.effects!=null && b.effects.dimensionStart || Math.abs(a.view.x-b.view.x)>8
+                    || Math.abs(a.view.y-b.view.y)>8 || Math.abs(a.view.z-b.view.z)>8;
+        }
+
         public Frame at(double time, boolean interpolateLook, double rangeEnd) throws IOException {
             if (!Double.isFinite(time) || time < 0) return null;
             int index = (int)time / Track.SEGMENT;

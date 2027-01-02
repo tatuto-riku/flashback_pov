@@ -31,6 +31,7 @@ public final class HudCommands {
     private static int depth, clips, drawZ;
     private static float previousZ;
     private static boolean portrait;
+    private static int textTooltips;
 
     static void begin(GuiGraphics graphics) {
         owner = graphics;
@@ -39,7 +40,16 @@ public final class HudCommands {
         clips = depth = drawZ = 0;
         previousZ = 0;
         portrait = false;
+        textTooltips = 0;
     }
+
+    public static boolean startTextTooltip(GuiGraphics graphics) {
+        if (owner!=graphics || depth!=0) return false;
+        textTooltips++;
+        return true;
+    }
+    public static boolean textTooltip() { return textTooltips>0 && owner!=null; }
+    public static void endTextTooltip() { textTooltips--; }
 
     // A direct mesh outside an observed call can contain arbitrary mod UI.
     public static void mesh() {
@@ -232,14 +242,24 @@ public final class HudCommands {
                 if (cmd.kind() == Kind.PORTRAIT) {
                     var player = PovRenderer.handTarget();
                     if (player != null) {
-                        int left = Math.round(r.x()+sx*x), top = Math.round(r.y()+sy*y);
-                        int pw = Math.round(w*sx), ph = Math.round(h*sy);
+                        float cx = r.x()+sx*(x+w*.5f), cy = r.y()+sy*(y+h*.5f);
+                        int left = (int)Math.floor(r.x()+sx*x), top = (int)Math.floor(r.y()+sy*y);
+                        int right = (int)Math.ceil(r.x()+sx*(x+w)), bottom = (int)Math.ceil(r.y()+sy*(y+h));
+                        float midX = (left+right)*.5f, midY = (top+bottom)*.5f;
+                        // Vanilla puts the model at Z=50. Scaling its depth with the preview
+                        // pushes the tilted head through the inventory background. Apply the
+                        // screen transform only to XY, leaving model normals and depth intact.
+                        pose.pushPose();
                         portraitPass = true;
                         try {
+                            pose.last().pose().translate(cx,cy,0).scale(sx,sy,1).translate(-midX,-midY,0);
                             net.minecraft.client.gui.screens.inventory.InventoryScreen.renderEntityInInventoryFollowsMouse(
-                                    g, left, top, left+pw, top+ph, Math.max(1,Math.round(30*sy)), .0625f,
-                                    color+left-x+(pw-w)*.5f, cmd.detail()+top-y+(ph-h)*.5f, player);
-                        } finally { portraitPass = false; }
+                                    g, left, top, right, bottom, 30, .0625f,
+                                    midX+(color-x-w*.5f), midY+(cmd.detail()-y-h*.5f), player);
+                        } finally {
+                            portraitPass = false;
+                            pose.popPose();
+                        }
                     }
                     continue;
                 }
@@ -250,7 +270,13 @@ public final class HudCommands {
                     pose.mulPose(new org.joml.Matrix4f().m00(cmd.scaleX()).m11(cmd.scaleY()).m01(cmd.m01())
                             .m10(cmd.m10()).m30(cmd.offsetX()).m31(cmd.offsetY()));
                     switch (cmd.kind()) {
-                        case CLIP -> { g.enableScissor(x,y,x+w,y+h); depth++; }
+                        case CLIP -> {
+                            // 1.21.1 scissor bounds are absolute GUI coordinates, independent of the pose.
+                            // Round outwards so fractional preview scales keep the edge pixels.
+                            g.enableScissor((int)Math.floor(r.x()+sx*x), (int)Math.floor(r.y()+sy*y),
+                                    (int)Math.ceil(r.x()+sx*(x+w)), (int)Math.ceil(r.y()+sy*(y+h)));
+                            depth++;
+                        }
                         case FILL -> g.fill(x,y,x+w,y+h,color);
                         case GRADIENT -> g.fillGradient(x,y,x+w,y+h,color,cmd.detail());
                         case TEXT -> g.drawString(Minecraft.getInstance().font, HudLine.replay(cmd.value(),cmd.runs()),x,y,color,w!=0);

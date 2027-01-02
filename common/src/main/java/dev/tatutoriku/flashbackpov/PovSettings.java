@@ -9,6 +9,7 @@ final class PovSettings implements Cloneable {
     enum Start { MANUAL, AUTO, OFF }
     Start start = Start.MANUAL;
     boolean hudCommands = true;
+    boolean editorAspect, guestLook=true;
     boolean screens = true, pausedMenus = true, cursor = true, camera = true, playback = true, interpolateLook, keepPause = true;
     int uiFps = DEFAULT_FPS, motionFps = DEFAULT_FPS;
     enum Quality {
@@ -37,6 +38,8 @@ final class PovSettings implements Cloneable {
         settings.cursor = flag(properties, "cursor", true);
         settings.camera = flag(properties, "camera", true);
         settings.keepPause = flag(properties, "keepPause", true);
+        settings.editorAspect=flag(properties,"editorAspect",false);
+        settings.guestLook=flag(properties,"guestLook",true);
         settings.playback = flag(properties, "playback", true);
         settings.interpolateLook = flag(properties, "interpolateLook", false);
         try {
@@ -77,6 +80,8 @@ final class PovSettings implements Cloneable {
         props.setProperty("cursor", Boolean.toString(cursor));
         props.setProperty("camera", Boolean.toString(camera));
         props.setProperty("keepPause", Boolean.toString(keepPause));
+        props.setProperty("editorAspect",Boolean.toString(editorAspect));
+        props.setProperty("guestLook",Boolean.toString(guestLook));
         props.setProperty("playback", Boolean.toString(playback));
         props.setProperty("interpolateLook", Boolean.toString(interpolateLook));
         props.setProperty("uiFps", Integer.toString(uiFps));

@@ -76,6 +76,29 @@ public final class PovRenderer {
         if (target != null && target != previous) mc.gameRenderer.itemInHandRenderer.tick();
     }
 
+    private static com.moulberry.flashback.playback.ReplayServer aspectServer;
+    private static dev.tatutoriku.flashbackpov.track.ScreenSizes recordedSizes;
+
+    public static float editorAspect() {
+        if (!FlashbackPov.settings.editorAspect || Flashback.isExporting()) return 0;
+        var server=Flashback.getReplayServer();
+        if (server==null) return 0;
+        if (replayLayer && playback!=null && playback.server==server) {
+            float aspect=playback.screenAspect();
+            if (aspect>0) return aspect;
+        }
+        if (aspectServer!=server) {
+            aspectServer=server;
+            recordedSizes=null;
+            try {
+                var archive=((dev.tatutoriku.flashbackpov.mixin.ServerAccess)server).pov$archive();
+                recordedSizes=dev.tatutoriku.flashbackpov.track.ScreenSizes.load(archive.getPath("/"));
+            } catch (java.io.IOException | RuntimeException ignored) { }
+        }
+        var size=recordedSizes==null ? null : recordedSizes.at(server.getReplayTick());
+        return size==null ? 0 : (float)size.width()/size.height();
+    }
+
     public static void endWorld() { renderingWorld = false; }
 
     public static Motion.Effects effects() {
@@ -155,6 +178,8 @@ public final class PovRenderer {
     }
 
     static void disconnect() {
+        recordedSizes=null;
+        aspectServer=null;
         WorldClock.reset();
         PovCapture.disconnect();
         closePlayback();

@@ -83,6 +83,11 @@ final class Playback {
         failed = motionFailed = false;
     }
 
+    float screenAspect() {
+        var size=screens==null ? null : screens.at(time);
+        return size==null ? 0 : (float)size.width()/size.height();
+    }
+
     boolean inGap() { return !clips.isEmpty() && time < 0; }
 
     Motion.View prepare(double time) {
@@ -106,7 +111,8 @@ final class Playback {
         active = end >= 0;
         if (!active) return null;
         if (!motionFailed) {
-            try { frame = motion.at(time, FlashbackPov.settings.interpolateLook, end); }
+            try { frame = !clips.isEmpty() && FlashbackPov.settings.guestLook
+                    ? motion.guestAt(time,end) : motion.at(time,clips.isEmpty() && FlashbackPov.settings.interpolateLook,end); }
             catch (IOException | RuntimeException e) {
                 motionFailed = true;
                 FlashbackPov.LOG.warn("Invalid POV motion, using Flashback camera", e);

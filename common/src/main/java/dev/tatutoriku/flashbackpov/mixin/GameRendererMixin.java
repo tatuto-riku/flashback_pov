@@ -1,6 +1,9 @@
 package dev.tatutoriku.flashbackpov.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
+import net.minecraft.client.gui.components.toasts.ToastComponent;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.tatutoriku.flashbackpov.PovCapture;
@@ -83,9 +86,19 @@ abstract class GameRendererMixin {
 
     @WrapOperation(method = "render", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/gui/Gui;render(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/client/DeltaTracker;)V"))
-    private void pov$begin(Gui gui, GuiGraphics graphics, DeltaTracker timer, Operation<Void> original) {
-        if (!PovRenderer.begin(graphics)) original.call(gui, graphics, timer);
+    private void pov$begin(Gui gui, GuiGraphics graphics, DeltaTracker timer, Operation<Void> original,
+                           @Share("povRecordedHud") LocalBooleanRef recorded) {
+        recorded.set(PovRenderer.begin(graphics));
+        if (!recorded.get()) original.call(gui, graphics, timer);
         PovCapture.afterHud(graphics);
+    }
+
+    // Vanilla draws notifications after Gui.render. A recorded HUD already contains its own toasts.
+    @WrapOperation(method = "render", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/components/toasts/ToastComponent;render(Lnet/minecraft/client/gui/GuiGraphics;)V"))
+    private void pov$toasts(ToastComponent toasts, GuiGraphics graphics, Operation<Void> original,
+                            @Share("povRecordedHud") LocalBooleanRef recorded) {
+        if (!recorded.get()) original.call(toasts, graphics);
     }
 
     @WrapOperation(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphics;flush()V"))

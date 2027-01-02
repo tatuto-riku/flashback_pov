@@ -36,6 +36,8 @@ final class Capture {
     private boolean nativeCursor = Platform.isWindows();
     private volatile boolean motionFailed;
     private TextureTarget reduced, menu;
+    private net.minecraft.client.renderer.PostChain hudBlur;
+    private boolean blurFailed;
     private boolean drawingMenu, saveUi;
     private float blur;
     private ScreenSizes.Size screen;
@@ -73,7 +75,10 @@ final class Capture {
     void begin(int w, int h) {
         drawingMenu = false;
         blur = 0;
-        if (layer.width != w || layer.height != h) layer.resize(w, h, Minecraft.ON_OSX);
+        if (layer.width != w || layer.height != h) {
+            layer.resize(w, h, Minecraft.ON_OSX);
+            if (hudBlur!=null) hudBlur.resize(w,h);
+        }
         layer.clear(Minecraft.ON_OSX);
         layer.bindWrite(true);
     }
@@ -285,8 +290,27 @@ final class Capture {
         return true;
     }
 
+    // An image has no BLUR command. Blur the premultiplied HUD before adding sharp menu pixels.
+    private void blurRecordedHud() {
+        if (!drawingMenu || blur<=0 || blurFailed) return;
+        var mc=Minecraft.getInstance();
+        try {
+            if (hudBlur==null) {
+                hudBlur=new net.minecraft.client.renderer.PostChain(mc.getTextureManager(),mc.getResourceManager(),
+                        layer,net.minecraft.resources.ResourceLocation.withDefaultNamespace("shaders/post/blur.json"));
+                hudBlur.resize(layer.width,layer.height);
+            }
+            hudBlur.setUniform("Radius",blur*layer.height);
+            hudBlur.process(mc.getTimer().getGameTimeDeltaTicks());
+        } catch (IOException | RuntimeException e) {
+            blurFailed=true;
+            FlashbackPov.LOG.warn("Could not blur the recorded HUD",e);
+        } finally { layer.bindWrite(true); }
+    }
+
     void sample(Track.Crosshair crosshair) {
         if (!saveUi) return;
+        blurRecordedHud();
         mergeMenu();
         lastUi = time;
         nextUi = deadline(time, nextUi, 20.0 / FlashbackPov.settings.uiFps);
@@ -326,6 +350,7 @@ final class Capture {
     void close() {
         readback.close();
         RenderSystem.setShaderTexture(0, 0);
+        if (hudBlur!=null) hudBlur.close();
         layer.destroyBuffers();
         if (menu != null) menu.destroyBuffers();
         if (reduced != null) reduced.destroyBuffers();

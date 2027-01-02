@@ -1,4 +1,8 @@
 {
+  "flashback_pov.editor_aspect": "Match play aspect: %s",
+  "flashback_pov.editor_aspect.tip": "Use the recorded aspect in the editor. Underlay and export settings are unchanged.",
+  "flashback_pov.guest_look": "Guest smoothing: %s",
+  "flashback_pov.guest_look.tip": "Interpolate guest camera angles independently of the recorder.",
   "flashback_pov.match": "Match recorded screen",
   "flashback_pov.settings": "POV Settings",
   "flashback_pov.title": "Flashback POV Settings",

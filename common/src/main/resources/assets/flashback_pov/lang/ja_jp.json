@@ -1,4 +1,8 @@
 {
+  "flashback_pov.editor_aspect": "編集をプレイ比率に: %s",
+  "flashback_pov.editor_aspect.tip": "編集プレビューを録画時の画面比率に合わせます。下敷き表示と書き出し設定には影響しません。",
+  "flashback_pov.guest_look": "参加者の視線補間: %s",
+  "flashback_pov.guest_look.tip": "参加者の記録した視線を補間します。録画者の視線補間とは別に設定できます。",
   "flashback_pov.match": "プレイ画面に合わせる",
   "flashback_pov.settings": "POV 設定",
   "flashback_pov.title": "Flashback POV 設定",

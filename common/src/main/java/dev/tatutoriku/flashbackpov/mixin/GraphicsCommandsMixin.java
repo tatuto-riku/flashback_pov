@@ -12,9 +12,54 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
+import net.minecraft.client.gui.screens.inventory.tooltip.*;
+import net.minecraft.client.renderer.MultiBufferSource;
+import org.joml.Matrix4f;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import org.spongepowered.asm.mixin.injection.At;
+import java.util.List;
 
 @Mixin(GuiGraphics.class)
 abstract class GraphicsCommandsMixin {
+    // Tooltips batch their background and submit text straight to Font.drawInBatch.
+    // Only known text components can bypass the unknown-mesh fallback.
+    @WrapMethod(method="renderTooltipInternal")
+    private void pov$tooltip(Font font,List<ClientTooltipComponent> lines,int x,int y,
+                             ClientTooltipPositioner positioner,Operation<Void> draw) {
+        var graphics=(GuiGraphics)(Object)this;
+        if (lines.stream().anyMatch(c->c.getClass()!=ClientTextTooltip.class)
+                || !HudCommands.startTextTooltip(graphics)) {
+            draw.call(font,lines,x,y,positioner);
+            return;
+        }
+        try {
+            draw.call(font,lines,x,y,positioner);
+            graphics.flush();
+        } finally { HudCommands.endTextTooltip(); }
+    }
+
+    @WrapMethod(method="flush")
+    private void pov$tooltipBatch(Operation<Void> flush) {
+        if (!HudCommands.textTooltip()) { flush.call(); return; }
+        HudCommands.enter(this);
+        try { flush.call(); } finally { HudCommands.leave(); }
+    }
+
+    @WrapOperation(method="renderTooltipInternal",at=@At(value="INVOKE",
+            target="Lnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipComponent;renderText(Lnet/minecraft/client/gui/Font;IILorg/joml/Matrix4f;Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;)V"))
+    private void pov$tooltipLine(ClientTooltipComponent line,Font font,int x,int y,Matrix4f pose,
+                                 MultiBufferSource.BufferSource buffer,Operation<Void> draw) {
+        if (!HudCommands.textTooltip() || !(line instanceof TooltipTextAccess text)) {
+            draw.call(line,font,x,y,pose,buffer);
+            return;
+        }
+        HudCommands.text(font,text.pov$text(),x,y,-1,true);
+        // Switching glyph pages can submit a mesh inside Font.drawInBatch, before GuiGraphics.flush.
+        HudCommands.enter(this);
+        try { draw.call(line,font,x,y,pose,buffer); }
+        finally { HudCommands.leave(); }
+    }
+
     @WrapMethod(method = "blitSprite(Lnet/minecraft/resources/ResourceLocation;IIIII)V")
     private void pov$blitSprite(ResourceLocation id, int x, int y, int z, int w, int h, Operation<Void> draw) {
         boolean outer = HudCommands.enter(this);

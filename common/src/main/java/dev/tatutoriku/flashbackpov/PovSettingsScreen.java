@@ -70,16 +70,18 @@ final class PovSettingsScreen extends Screen {
         pausedMenus = toggle("paused_menus", 0, 132, () -> draft.pausedMenus, value -> draft.pausedMenus = value);
         toggle("playback", 0, 171, () -> draft.playback, value -> draft.playback = value);
         interpolate = toggle("interpolate", 1, 171, () -> draft.interpolateLook, value -> draft.interpolateLook = value);
+        toggle("editor_aspect",0,193,()->draft.editorAspect,value->draft.editorAspect=value);
+        if (PovExtension.instance!=null) toggle("guest_look",1,193,()->draft.guestLook,value->draft.guestLook=value);
         updateAvailability();
         addRenderableWidget(Button.builder(text("reset"), b -> {
             draft = new PovSettings();
             saveFailed = false;
             rebuildWidgets();
-        }).bounds(left, top + 211, 98, 20).build());
+        }).bounds(left, top + 216, 98, 20).build());
         addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, b -> onClose())
-                .bounds(left + 103, top + 211, 98, 20).build());
+                .bounds(left + 103, top + 216, 98, 20).build());
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> save())
-                .bounds(left + 206, top + 211, 98, 20).build());
+                .bounds(left + 206, top + 216, 98, 20).build());
     }
 
     private Component startLabel() {
@@ -127,9 +129,15 @@ final class PovSettingsScreen extends Screen {
     @Override public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
         super.render(g, mouseX, mouseY, partial);
         g.drawCenteredString(font, title, width / 2, top + 3, 0xFFFFFFFF);
-        section(g, "recording", top + 23);
+        g.drawString(font,text("recording"),left+1,top+23,0xFFA8E5FF);
         section(g, "replay", top + 158);
-        g.drawCenteredString(font, text(saveFailed ? "save_error" : "privacy"), width / 2, top + 197,
-                saveFailed ? 0xFFFF8888 : 0xFFFFD692);
+        var note=text(saveFailed ? "save_error" : "privacy");
+        int noteWidth=font.width(note);
+        float scale=Math.min(1f,(294f-font.width(text("recording")))/Math.max(1,noteWidth));
+        g.pose().pushPose();
+        g.pose().translate(left+303-noteWidth*scale,top+23,0);
+        g.pose().scale(scale,scale,1);
+        g.drawString(font,note,0,0,saveFailed ? 0xFFFF8888 : 0xFFFFD692);
+        g.pose().popPose();
     }
 }
